@@ -1,0 +1,27 @@
+{
+ "vehicles": 21,
+ "base": {
+  "t_cap_s": 2700.0,
+  "cap_margin_s": 150.0,
+  "land_slot_s": 30.0,
+  "land_reserve_s": 120.0,
+  "hold_free_final": true,
+  "lane_wait": true,
+  "par_follow_safe": true,
+  "par_land": 1,
+  "par_pad_gap_m": 25.0,
+  "par_clear_m": 25.0,
+  "ff_blend_m": 10.0,
+  "elastic_max": 16,
+  "deaf_step_cap": 9.0,
+  "silent_guard_s": 22.0,
+  "stale_floor_s": 9.0,
+  "stale_base_s": 3.0,
+  "stale_hop_s": 0.75
+ },
+ "r_comm_bands": [
+  {"min_m": 0.0, "max_m": 50.0, "set": {"stay_sticky": true, "leash_m": 4.0}},
+  {"min_m": 50.0, "max_m": 90.0, "set": {"stay_sticky": false, "leash_m": 0.0}},
+  {"min_m": 90.0, "max_m": 1000000.0, "set": {"stay_sticky": false, "leash_m": 0.0, "recall_sweep": true, "tip_gcs_grace": true, "land_sep_scale": true}}
+ ]
+}

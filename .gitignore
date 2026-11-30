@@ -1,0 +1,6 @@
+.claude/
+tmp/
+__pycache__/
+*.pyc
+runs/
+/docs/local-walkthrough/

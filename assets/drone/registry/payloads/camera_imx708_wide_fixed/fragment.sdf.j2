@@ -1,0 +1,10 @@
+    <include>
+      <uri>model://camera_imx708_wide_fixed</uri>
+      <name>{{ payload.id }}</name>
+      <pose>0 0 -0.10 0 0 0</pose>
+    </include>
+
+    <joint name="{{ payload.id }}_joint" type="fixed">
+      <parent>{{ mount.parent }}</parent>
+      <child>{{ payload.id }}::base_link</child>
+    </joint>

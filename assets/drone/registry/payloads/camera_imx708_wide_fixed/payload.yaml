@@ -1,0 +1,24 @@
+id: camera_imx708_wide_fixed
+description: >
+  Raspberry Pi Camera Module 3 Wide (Sony IMX708) fixed under the airframe,
+  looking straight down with the top of the image toward the nose, plus a
+  Raspberry Pi 5 companion computer; one rigid 0.10 kg block, no gimbal.
+  2304 x 1296 at 10 frames per second, 102 degree horizontal field of view.
+
+fragment: fragment.sdf.j2
+mount: belly
+
+params: {}
+
+provides:
+  - id: camera
+    kind: camera.rgb
+    role: sensor
+    rate_hz: 10
+    frame: base_link
+    gz_topic: "/world/{world}/model/{name}/model/{payload}/link/base_link/sensor/camera/image"
+    ros:
+      topic: "/{name}/{payload}/image_raw"
+      type: sensor_msgs/msg/Image
+      gz_type: gz.msgs.Image
+      direction: GZ_TO_ROS

@@ -1,0 +1,12 @@
+id: iris_cam3wide_fixed
+description: Iris quadcopter with a fixed nadir Raspberry Pi Camera Module 3 Wide (2304x1296, 102 deg) and a Raspberry Pi 5 companion computer, no gimbal.
+airframe: iris
+backend: ardupilot
+
+payloads:
+  - type: camera_imx708_wide_fixed
+    id: cam
+    mount: belly
+
+backend_config:
+  param_files: [config/gazebo-iris-gimbal.parm]

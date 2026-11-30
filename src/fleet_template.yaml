@@ -1,0 +1,28 @@
+name: swarm_21
+
+world:
+  name: rescue
+  roi: roi_forest
+  gcs_pose: [-615, 0, 0, 0, 0, 0]
+
+targets:
+  rois:
+    count: 10
+
+fleet:
+  - type: iris_cam3wide_fixed
+    count: 21
+
+spawn:
+  spacing_m: 6
+
+ros2:
+  bridge: true
+  clock: true
+
+supervisor: subprocess
+
+gazebo:
+  headless: true
+  verbosity: 3
+  start: true
