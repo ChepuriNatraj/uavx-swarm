@@ -35,6 +35,10 @@ N_MARKERS = 10
 MAP_SPACING_M = float(os.environ.get("AGENT_MAP_SPACING_M", "0"))
 MAP_JPEG_QUALITY = int(os.environ.get("AGENT_MAP_JPEG_QUALITY", "80"))
 GCS_SYSID = 255
+SIM_FAULTS = {
+    "gps": [("SIM_GPS1_ENABLE", 0, 1)],
+    "rc": [("SIM_RC_FAIL", 1, 0)],
+}
 
 
 class State:
@@ -52,6 +56,12 @@ class State:
         self.texts = []
         self.clock = None
         self.history = PoseHistory()
+        self.vz = 0.0
+        self.gps_fix = None
+        self.ekf_flags = None
+        self.batt_pct = None
+        self.rc_ok = None
+        self.hb_clock = None
 
     def snapshot(self):
         with self.lock:
@@ -60,6 +70,25 @@ class State:
     def pose(self):
         with self.lock:
             return (self.north, self.east, self.alt, self.roll, self.pitch, self.yaw)
+
+    def health(self, fc_silent_s):
+        with self.lock:
+            fc = self.hb_clock is None or self.clock is None or self.clock - self.hb_clock < fc_silent_s
+            return {"nav": nav_level(self.gps_fix, self.ekf_flags), "rc": self.rc_ok, "batt_pct": self.batt_pct, "fc": fc,
+                    "tilt": math.degrees(max(abs(self.roll or 0.0), abs(self.pitch or 0.0))), "vz": self.vz}
+
+
+def nav_level(fix, flags):
+    if fix is None:
+        return None
+    pos_ok = flags is None or (bool(flags & mavutil.mavlink.EKF_POS_HORIZ_ABS) and not flags & mavutil.mavlink.EKF_CONST_POS_MODE)
+    if not pos_ok:
+        return 0
+    if fix >= 5:
+        return 3
+    if fix >= 3:
+        return 2
+    return 1 if flags is not None else 0
 
 
 class Link:
@@ -75,6 +104,9 @@ class Link:
         self.params = {}
         for msg_id in (mavutil.mavlink.MAVLINK_MSG_ID_LOCAL_POSITION_NED, mavutil.mavlink.MAVLINK_MSG_ID_ATTITUDE):
             self.command(mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, msg_id, 100000)
+        for msg_id in (mavutil.mavlink.MAVLINK_MSG_ID_GPS_RAW_INT, mavutil.mavlink.MAVLINK_MSG_ID_SYS_STATUS, mavutil.mavlink.MAVLINK_MSG_ID_EKF_STATUS_REPORT):
+            self.command(mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, msg_id, 500000)
+        self.overriding = False
         threading.Thread(target=self.reader, daemon=True).start()
 
     def reader(self):
@@ -92,6 +124,7 @@ class Link:
                     self.state.north = msg.x
                     self.state.east = msg.y
                     self.state.alt = -msg.z
+                    self.state.vz = -msg.vz
                     self.state.boot_ms = msg.time_boot_ms
                     if self.state.yaw is not None:
                         self.state.history.add(self.state.clock, (msg.x, msg.y, -msg.z, self.state.roll, self.state.pitch, self.state.yaw))
@@ -102,6 +135,18 @@ class Link:
                 elif kind == "HEARTBEAT" and msg.get_srcSystem() == self.sysid:
                     self.state.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
                     self.state.mode = mavutil.mode_string_v10(msg)
+                    self.state.hb_clock = self.state.clock
+                elif kind == "GPS_RAW_INT":
+                    self.state.gps_fix = msg.fix_type
+                elif kind == "EKF_STATUS_REPORT":
+                    self.state.ekf_flags = msg.flags
+                elif kind == "SYS_STATUS":
+                    self.state.batt_pct = None if msg.battery_remaining < 0 else float(msg.battery_remaining)
+                    rc_bit = mavutil.mavlink.MAV_SYS_STATUS_SENSOR_RC_RECEIVER
+                    if msg.onboard_control_sensors_present & rc_bit and msg.onboard_control_sensors_enabled & rc_bit:
+                        self.state.rc_ok = bool(msg.onboard_control_sensors_health & rc_bit)
+                    else:
+                        self.state.rc_ok = None
                 elif kind == "STATUSTEXT":
                     self.state.texts.append(msg.text)
                 elif kind == "PARAM_VALUE":
@@ -139,6 +184,20 @@ class Link:
             mask = 0b0000110111111000
         with self.send_lock:
             self.link.mav.set_position_target_local_ned_send(0, self.sysid, self.comp, mavutil.mavlink.MAV_FRAME_LOCAL_NED, mask, north, east, -alt, vn, ve, 0, 0, 0, 0, 0, 0)
+
+    def rc_throttle(self, pwm):
+        if self.silent:
+            return
+        self.overriding = True
+        with self.send_lock:
+            self.link.mav.rc_channels_override_send(self.sysid, self.comp, 1500, 1500, int(pwm), 1500, 65535, 65535, 65535, 65535)
+
+    def rc_release(self):
+        if not self.overriding:
+            return
+        self.overriding = False
+        with self.send_lock:
+            self.link.mav.rc_channels_override_send(self.sysid, self.comp, 0, 0, 0, 0, 0, 0, 0, 0)
 
     def camera_down(self):
         self.command(mavutil.mavlink.MAV_CMD_DO_MOUNT_CONTROL, -90, 0, 0, 0, 0, 0, mavutil.mavlink.MAV_MOUNT_MODE_MAVLINK_TARGETING)
@@ -348,6 +407,8 @@ def main():
     clock["t"] = state.clock
     log(f"connected to {vehicle['name']} ({vehicle.get('type', '?')}, camera HFOV {math.degrees(HFOV_RAD):.1f} deg, {'fixed mount' if CAM_FIXED else 'gimbal'}); pad x={pad[0]:.0f} y={pad[1]:.0f}; plan {json.dumps(geometry.summary())}")
     wanted = {"FS_GCS_ENABLE": 5.0, "WP_SPD": settings.speed}
+    if settings.failsafes:
+        wanted["FS_EKF_ACTION"] = 2.0
     for name, value in json.loads(os.environ.get("SWARM_AP_PARAMS", "{}")).items():
         wanted[name] = float(value)
     for _ in range(20):
@@ -416,7 +477,24 @@ def main():
         mode = sp.get("mode", "idle")
         north, east, alt, yaw, boot_ms, armed, ap_mode = state.snapshot()
         key = (mode, round(sp.get("x", 0.0), 1), round(sp.get("y", 0.0), 1), round(sp.get("z", 0.0), 1))
+        if mode != "climb":
+            drone.rc_release()
         if mode == "idle":
+            return
+        if mode == "climb":
+            if not armed:
+                return
+            if wall - last_cmd["wall"] >= 0.2 or last_cmd["mode"] != "climb":
+                if ap_mode != "ALT_HOLD" and (last_cmd["mode"] != "climb" or wall - last_cmd.get("mode_wall", 0.0) >= 1.0):
+                    last_cmd["mode_wall"] = wall
+                    drone.set_mode("ALT_HOLD")
+                last_cmd.update(mode="climb", wall=wall, key=key)
+                drone.rc_throttle(1500 + max(-150.0, min(250.0, 60.0 * (sp["z"] - (alt - ground_alt)))))
+            return
+        if mode == "kill":
+            if armed and (wall - last_cmd["wall"] >= 1.0 or last_cmd["mode"] != "kill"):
+                last_cmd.update(mode="kill", wall=wall, key=key)
+                drone.force_disarm()
             return
         if mode == "takeoff":
             if wall - last_cmd["wall"] < 1.5 and last_cmd["mode"] == "takeoff":
@@ -492,6 +570,8 @@ def main():
                 dets.append(d)
                 writer.line(reports_path, json.dumps({k: v for k, v in d.items() if k != "image"} | {"image_bytes": len(d["image"]), "detected_by": NODE}) + "\n")
             tel = {"x": east, "y": north, "z": max(0.0, alt - 0.0), "armed": armed}
+            if settings.failsafes:
+                tel.update(state.health(settings.fc_silent_s))
             sp, out = brain.step(now, tel, frames, dets)
             apply(sp)
             if brain.state in AIRBORNE and took_off_wall is None and alt > 3.0:
@@ -524,6 +604,17 @@ def main():
                 elif fault["kind"] == "mute":
                     silent_radio = True
                     fault["unmute_at"] = None if fault["until"] is None else brain.takeoff_t + fault["until"]
+                elif fault["kind"] in SIM_FAULTS:
+                    for name, on, off in SIM_FAULTS[fault["kind"]]:
+                        drone.set_param(name, on)
+                    fault["clear_at"] = None if fault["until"] is None else brain.takeoff_t + fault["until"]
+                elif fault["kind"] == "motor":
+                    drone.force_disarm()
+            if fault and fault.get("clear_at") is not None and now >= fault["clear_at"]:
+                fault["clear_at"] = None
+                for name, on, off in SIM_FAULTS[fault["kind"]]:
+                    drone.set_param(name, off)
+                log(f"injected fault cleared: {fault['kind']}")
             if silent_radio and fault and fault.get("unmute_at") is not None and now >= fault["unmute_at"]:
                 silent_radio = False
                 log("radio back on")

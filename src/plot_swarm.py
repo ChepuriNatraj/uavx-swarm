@@ -14,7 +14,7 @@ ROLES = [
     ("In the arm", ("join", "arm"), "#2a78d6"),
     ("Scouting, carrying a report or watching a survivor", ("scout", "ferry", "watch"), "#eb6834"),
     ("Take-off, transit, landing", ("takeoff", "leave", "home", "hold", "descend", "final"), "#1baf7a"),
-    ("Emergency, divert, killed", ("emergency", "divert", "killed", "dead"), "#e34948"),
+    ("Emergency, divert, killed", ("emergency", "divert", "killed", "dead", "nav lost"), "#e34948"),
 ]
 TEXT = "#0b0b0b"
 MUTED = "#52514e"

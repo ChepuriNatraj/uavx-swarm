@@ -60,7 +60,13 @@ if [ -e "${OUT}" ] && [ -n "$(ls -A "${OUT}" 2>/dev/null)" ]; then
 fi
 mkdir -p "${OUT}"
 
-RUN_OPTS=(--gpus "${GPUS}" -e GZ_IP=127.0.0.1 -e ROS_LOCALHOST_ONLY=1 -w /workspace)
+RUN_OPTS=(--gpus "${GPUS}" -e NVIDIA_DRIVER_CAPABILITIES=all -e GZ_IP=127.0.0.1 -e ROS_LOCALHOST_ONLY=1 -w /workspace)
+EGL_VENDOR="${EGL_VENDOR:-/usr/share/glvnd/egl_vendor.d/10_nvidia.json}"
+if [ -f "${EGL_VENDOR}" ]; then
+  RUN_OPTS+=(-v "${EGL_VENDOR}:/usr/share/glvnd/egl_vendor.d/10_nvidia.json:ro")
+else
+  echo "warning: ${EGL_VENDOR} not found; Gazebo may render the cameras on the CPU and run very slowly (set EGL_VENDOR to the host's NVIDIA EGL vendor file)" >&2
+fi
 if [ "${PANEL_PORT}" = "0" ]; then
   RUN_OPTS+=(--network none)
 else

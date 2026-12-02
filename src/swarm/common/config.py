@@ -94,6 +94,21 @@ class Settings:
     tip_gcs_grace: bool = False
     tip_grace_s: float = 15.0
 
+    failsafes: bool = True
+    nav_confirm_s: float = 1.0
+    nav_back_s: float = 3.0
+    nav_vision_confirm_s: float = 5.0
+    nav_climb_m: float = 10.0
+    nav_lost_land_s: float = 60.0
+    batt_full_pct: float = 90.0
+    batt_crit_pct: float = 10.0
+    batt_rate_after_s: float = 60.0
+    rc_lost_s: float = 2.0
+    crash_tilt_deg: float = 60.0
+    crash_sink_ms: float = 7.0
+    crash_confirm_s: float = 0.6
+    fc_silent_s: float = 3.0
+
     survivor_markers: tuple = (0, 5)
     survivor_hold_s: float = 60.0
     survivor_reach_m: float = 35.0
@@ -133,7 +148,7 @@ class Settings:
         positive = ("r_safe", "r_comm", "t_max_s", "t_cap_s", "alt", "land_alt", "speed", "tip_speed", "climb_ms", "descend_ms", "swath", "bitrate_bps",
                     "beacon_s", "cutoff_s", "fail_notice_s", "regroup_s", "land_slot_s", "stale_floor_s", "fence_brake", "corner_accel", "elastic_max",
                     "corner_allow_m", "corner_look_m", "swap_s", "hold_mem_s", "adapt_max",
-                    "apron_front_m", "apron_back_m", "apron_half_m", "holds_per_side")
+                    "apron_front_m", "apron_back_m", "apron_half_m", "holds_per_side", "nav_lost_land_s", "rc_lost_s", "crash_tilt_deg", "crash_sink_ms", "fc_silent_s")
         for name in positive:
             if not getattr(self, name) > 0:
                 problems.append(f"{name} must be positive, got {getattr(self, name)}")

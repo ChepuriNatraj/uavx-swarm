@@ -5,9 +5,9 @@ from ..drone import landing
 from . import recall, sweep
 from ..comms.codec import Ack, Beacon, K_CHUNK, K_REPORT, Plan, T_BEACON, T_CUST
 from ..comms.node import Node
-from ..common.states import ARM, DEAD, DESCEND, DIVERT, EMERG, FINAL, GCS_ID, HOLD, HOME, JOIN, LANDED, LEAVE, PAD, TAKEOFF, state_name
+from ..common.states import ARM, DEAD, DESCEND, DIVERT, EMERG, FINAL, GCS_ID, HOLD, HOME, JOIN, LANDED, LEAVE, NAVLOST, PAD, TAKEOFF, state_name
 
-OUT_OF_ARM = (HOME, DESCEND, HOLD, FINAL, LANDED, EMERG, PAD, DEAD, DIVERT)
+OUT_OF_ARM = (HOME, DESCEND, HOLD, FINAL, LANDED, EMERG, PAD, DEAD, DIVERT, NAVLOST)
 LOW_NEAR_PADS = (TAKEOFF, JOIN, ARM, FINAL, EMERG)
 LEAVE_UNSEEN_GAP_S = 20.0
 
@@ -128,6 +128,8 @@ class Tower(Node):
         if b.src in self.dead and b.state == PAD:
             self.dead.discard(b.src)
             self.log(f"drone {b.src} is back on its pad and usable again")
+        if b.state == DEAD and b.src not in self.dead:
+            self.remove(b.src, "it reports a crash", dead=True)
         if b.tomb and b.tomb_epoch == self.epoch & 0xFFFF:
             for i in list(self.members):
                 if (b.tomb >> i) & 1:
@@ -227,7 +229,7 @@ class Tower(Node):
             if e is None:
                 continue
             if e["state"] in OUT_OF_ARM:
-                self.remove(i, f"it reports state {state_name(e['state'])}")
+                self.remove(i, f"it reports state {state_name(e['state'])}", dead=e["state"] == DEAD)
             elif e["state"] == LEAVE and e["z"] >= g.z_in - 4.0:
                 self.remove(i, "it has climbed out of the line")
             elif e["state"] == LEAVE and now - e["t_info"] > (g.leave_limit(self.members.index(i)) if self.ended else 6.0):

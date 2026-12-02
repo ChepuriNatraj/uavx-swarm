@@ -1,10 +1,10 @@
 import math
 
 from ..comms import codec
-from . import formation, guards, landing, recovery
+from . import failsafe, formation, guards, landing, recovery
 from ..comms.codec import Beacon, K_CHUNK, K_REPORT, Plan, T_ACK, T_BEACON, T_CUST
 from ..comms.node import Node
-from ..common.states import AIRBORNE, ARM, DESCEND, DIVERT, EMERG, FINAL, HOLD, HOME, IN_FIELD, JOIN, LANDED, LEAVE, ON_GROUND, PAD, TAKEOFF, state_name
+from ..common.states import AIRBORNE, ARM, DEAD, DESCEND, DIVERT, EMERG, FINAL, HOLD, HOME, IN_FIELD, JOIN, LANDED, LEAVE, NAVLOST, ON_GROUND, PAD, TAKEOFF, state_name
 
 
 class Drone(Node):
@@ -51,6 +51,8 @@ class Drone(Node):
         self.over_gate = False
         self.hold_idx = None
         self.detected = {}
+        self.health = failsafe.Health()
+        self.nav_home = False
 
     def set_state(self, state, why=""):
         if state != self.state:
@@ -61,8 +63,15 @@ class Drone(Node):
 
     def battery_left(self, now):
         if self.takeoff_t is None:
-            return self.s.t_max_s if self.ready else 0.0
-        return self.s.t_max_s - (now - self.takeoff_t)
+            return self.s.t_max_s if self.ready and failsafe.launch_ok(self) else 0.0
+        timer = self.s.t_max_s - (now - self.takeoff_t)
+        real = failsafe.battery_real_left(self, now) if self.s.failsafes else None
+        if real is None or real >= timer:
+            return timer
+        if not self.health.real_note and real < timer - 30.0:
+            self.health.real_note = True
+            self.log(f"battery failsafe: the real battery ({self.health.pct:.0f} %) runs out in {real:.0f} s, before the {timer:.0f} s timer; flying by the real battery")
+        return real
 
     def connected(self, now):
         return self.plan.seq > 0 and now - self.plan_t0 < self.s.cutoff_s
@@ -104,6 +113,7 @@ class Drone(Node):
         self.now = now
         if dt > 0.0:
             self.vel_est = ((tel["x"] - self.pos[0]) / dt, (tel["y"] - self.pos[1]) / dt)
+        failsafe.sense(self, now, tel, dt)
         self.pos = (tel["x"], tel["y"], tel["z"])
         self.armed = tel["armed"]
         for data in frames:
@@ -185,6 +195,8 @@ class Drone(Node):
         self.hold_idx = None
         if not on_pad:
             self.faulty = True
+        self.nav_home = False
+        self.health.rc_home = False
         self.set_state(LANDED, "on the pad" if on_pad else "landed away from the pad")
 
     def think(self, now, dt):
@@ -196,8 +208,9 @@ class Drone(Node):
         elif self.cut_t is None:
             self.cut_t = now
         cut_for = 0.0 if self.cut_t is None else now - self.cut_t
+        failsafe.check(self, now)
         st = self.state
-        if st in AIRBORNE and st not in (FINAL, EMERG, TAKEOFF) and batt <= s.hard_stop_s + max(0.0, self.pos[2] - g.z_in - 5.0) / s.descend_ms:
+        if st in AIRBORNE and st not in (FINAL, EMERG, TAKEOFF, DEAD) and batt <= s.hard_stop_s + max(0.0, self.pos[2] - g.z_in - 5.0) / s.descend_ms:
             self.hard_stops += 1
             self.set_state(EMERG, "battery hard stop")
             st = EMERG
@@ -221,6 +234,10 @@ class Drone(Node):
             landing.fly_hold(self, now, conn, cut_for)
         elif st == FINAL:
             landing.fly_final(self, now)
+        elif st == NAVLOST:
+            failsafe.fly_navlost(self, now)
+        elif st == DEAD:
+            failsafe.fly_dead(self, now)
         elif st == EMERG:
             self.setpoint = {"mode": "land"}
             if self.pos[2] < 0.4 and not self.armed:
@@ -234,8 +251,9 @@ class Drone(Node):
 
     def on_pad(self, now, conn):
         self.setpoint = {"mode": "idle"}
-        if conn and self.plan.joiner == self.id and self.ready and not self.faulty:
+        if conn and self.plan.joiner == self.id and self.ready and not self.faulty and failsafe.launch_ok(self):
             self.takeoff_t = now
+            failsafe.note_takeoff(self, now)
             self.flights += 1
             self.join_ready = False
             self.retreat = 0.0

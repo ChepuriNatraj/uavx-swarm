@@ -11,7 +11,7 @@ Everything the swarm needs is inside one Docker image, `sky_sprinters/uavx-swarm
 ## What you need on the machine
 
 - Linux with Docker (the image is about 18 GB on disk, so keep 25 GB free).
-- An NVIDIA GPU with the driver and the NVIDIA Container Toolkit, so that `docker run --gpus all` works. Check with `docker run --rm --gpus all ubuntu nvidia-smi`.
+- An NVIDIA GPU with the driver and the NVIDIA Container Toolkit, so that `docker run --gpus all` works. Check with `docker run --rm --gpus all ubuntu nvidia-smi`. `run_case.sh` also passes `NVIDIA_DRIVER_CAPABILITIES=all` and mounts the host's `/usr/share/glvnd/egl_vendor.d/10_nvidia.json`, so Gazebo renders the drone cameras on the GPU. Without that file it prints a warning, and the simulator can run 100 times slower because the cameras are rendered on the CPU. If the file is somewhere else on your machine, set `EGL_VENDOR=<path>`.
 - 16 CPU cores and 32 GB of RAM for the 21-drone mission.
 - No internet after the image is on the machine.
 
