@@ -2,6 +2,8 @@
  "vehicles": 21,
  "base": {
   "t_cap_s": 2700.0,
+  "until_found": true,
+  "until_found_max_s": 7200.0,
   "cap_margin_s": 150.0,
   "land_slot_s": 30.0,
   "land_reserve_s": 120.0,

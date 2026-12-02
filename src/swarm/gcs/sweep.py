@@ -141,7 +141,7 @@ def recall_sweep_check(t, now):
         if o["state"] in (LEAVE, HOME, HOLD, DESCEND, FINAL) and now - o["t_info"] < 30.0:
             n_left += 1
     finish = now + s.land_slot_s * n_left + far / s.speed + s.recall_sweep_margin_s
-    if finish >= s.t_cap_s:
+    if finish >= t.g.land_by_s:
         t.sweep_frozen = True
         t.log(f"recall sweep stops: landing queue of {n_left} would end at {finish:.0f} s")
 

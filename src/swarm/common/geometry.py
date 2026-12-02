@@ -216,7 +216,8 @@ class Geometry:
         outer_route = 60.0 + math.hypot(xmin - 10.0 - s.gcs[0], corridor) + (xmax - xmin)
         self.outer_home_s = (outer_route + self.sep + 120.0) / s.speed + 20.0
         self.land_budget_s = max(self.home_s, self.outer_home_s) + s.land_slot_s * self.m + s.cap_margin_s
-        self.mission_end_s = s.t_cap_s - self.land_budget_s
+        self.land_by_s = s.until_found_max_s if s.until_found else s.t_cap_s
+        self.mission_end_s = self.land_by_s - self.land_budget_s
 
     def keep_holds_of(self, other):
         still_in_range = math.hypot(other.hold_r, self.s.land_alt) <= self.hop_gcs

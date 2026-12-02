@@ -19,7 +19,9 @@ def decide_recall(t, now):
     if t.ended:
         return
     why = None
-    if now >= g.mission_end_s:
+    if now >= g.mission_end_s and s.until_found:
+        why = f"backstop: {len(t.delivered)} of {s.n_sites} sites reported by {g.mission_end_s:.0f} s, landing budget kept before {g.land_by_s:.0f} s"
+    elif now >= g.mission_end_s:
         why = f"time limit: recall at {g.mission_end_s:.0f} s leaves the landing budget before the {s.t_cap_s:.0f} s cap"
     elif len(t.delivered) >= s.n_sites and len(t.images) >= s.n_sites and t.watch is None and not t.watch_queue:
         why = f"all {s.n_sites} sites reported with images"

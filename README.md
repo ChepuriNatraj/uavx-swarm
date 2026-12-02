@@ -27,6 +27,7 @@ The drones form one chain, the **arm**, from the GCS into the forest. The arm sw
 - **Lost drones are replaced.** If a drone stops answering, its neighbours notice within a few seconds, the arm closes the gap, and a spare takes off.
 - **Reports are not lost.** A drone that finds a site while it is cut off keeps the report and delivers it when the chain is whole again.
 - **Each drone keeps itself safe.** It checks its own spacing, the edge of the flight area and its battery, even when it cannot hear the GCS.
+- **The search goes on until every site is found.** The swarm is not called home at a fixed time. It keeps sweeping, with batteries rotated as usual, until all ten sites have been reported with pictures, and only then brings the drones home one at a time. See "Search until every site is found" below.
 
 ## Architecture
 
@@ -96,7 +97,7 @@ The mission values come from the organizers' `test/params.yaml`. To try other va
 ./docker/run_case.sh demo2 17 R_COMM=75 R_SAFE=25 T_MAX=20 VEHICLES=21
 ```
 
-A mission lasts up to 2,700 seconds of simulated time. The simulator runs slower than real time, so expect 6 to 10 hours on the machine above, and fly one mission at a time.
+A mission lasts until every site is found, at most 7,200 seconds of simulated time (see "Search until every site is found" below). The simulator runs slower than real time, so expect 6 to 10 hours on the machine above, and fly one mission at a time.
 
 ## Step 3: disturb it from the control panel
 
@@ -139,6 +140,35 @@ The picture above is a real flight in the organizers' simulator (radio range 100
 - **`R_COMM`, `R_SAFE`, `T_MAX_BATTERY`** in `test/params.yaml`, or on the `run_case.sh` command line. The swarm reads them at the start and plans the size of the arm and the number of spares from them.
 - **The number of drones**, with `VEHICLES=N` (up to 24).
 - **Failures during the flight**, from the control panel.
+
+## Search until every site is found
+
+The swarm keeps searching until all ten sites have been reported with their pictures; then the GCS calls the drones home one at a time, lowest battery first. During the search, batteries keep being rotated as usual, so no drone flies longer than its battery allows.
+
+If a site is never found (for example because a short radio range keeps the arm from reaching it), a backstop calls the drones home anyway so that every drone is down by 7,200 s of simulated time (`until_found_max_s` in `src/swarm/common/mission_config.json`).
+
+**What this gives.** Our fast simulator (2D flight model and radio, not Gazebo), 21 drones, 10 site layouts; sites reported within 10 s, out of 10, averaged over the layouts. For comparison, the older rule that called the drones home at a fixed time so that all landed before 2,700 s:
+
+| Radio range | Condition | Search until found | Older fixed-time return | Layouts with all 10 found | Layouts with drones still up after 2,700 s | Latest landing |
+|---|---|---|---|---|---|---|
+| 150 m | clean radio | 10.0 | 9.7 | 10 | 0 | 2,634 s |
+| 150 m | 5 % of bits flipped | 10.0 | 9.1 | 10 | 4 | 2,803 s |
+| 150 m | 2 drones lost at 600 s | 10.0 | 9.5 | 10 | 1 | 2,773 s |
+| 100 m | clean radio | 10.0 | 9.2 | 10 | 0 | 2,680 s |
+| 100 m | 5 % of bits flipped | 10.0 | 9.2 | 10 | 5 | 3,564 s |
+| 100 m | 2 drones lost at 600 s | 9.6 | 9.2 | 7 | 2 | 3,058 s |
+| 75 m | clean radio | 8.2 | 6.2 | 1 | 10 | 6,872 s |
+| 75 m | 5 % of bits flipped | 8.4 | 4.8 | 2 | 10 | 7,079 s |
+| 75 m | 2 drones lost at 600 s | 7.9 | 5.7 | 1 | 10 | 6,837 s |
+| 50 m | clean radio | 4.2 | 3.3 | 0 | 10 | 6,942 s |
+| 50 m | 5 % of bits flipped | 3.5 | 2.7 | 0 | 10 | 7,018 s |
+| 50 m | 2 drones lost at 600 s | 4.2 | 3.1 | 0 | 10 | 6,928 s |
+
+Across all these runs: no battery emergency landings, no drone over its 20-minute battery, no drone landed off its pad, and no pair closer than `R_SAFE`. At 75 m, and at 50 m with flipped bits, some drones lose contact and land at the emergency spot in the corridor.
+
+**The cost.** The mission can run past 2,700 s. At 100 m and above most runs still land before it, but with a poor radio or lost drones some do not. At 75 m and 50 m the arm cannot reach every site, so the search runs to the 7,200 s backstop and uses about 95 to 130 take-offs instead of about 40. To get the older fixed-time return back, pass `SWARM_CONFIG='{"until_found": false}'` to `run_case.sh`.
+
+These are fast-simulator results; Gazebo flights of this behaviour are pending.
 
 ## Known limits
 

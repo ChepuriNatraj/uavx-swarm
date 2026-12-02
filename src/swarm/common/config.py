@@ -93,6 +93,8 @@ class Settings:
     recall_sweep_margin_s: float = 60.0
     tip_gcs_grace: bool = False
     tip_grace_s: float = 15.0
+    until_found: bool = False
+    until_found_max_s: float = 7200.0
 
     failsafes: bool = True
     nav_confirm_s: float = 1.0
@@ -148,7 +150,7 @@ class Settings:
         positive = ("r_safe", "r_comm", "t_max_s", "t_cap_s", "alt", "land_alt", "speed", "tip_speed", "climb_ms", "descend_ms", "swath", "bitrate_bps",
                     "beacon_s", "cutoff_s", "fail_notice_s", "regroup_s", "land_slot_s", "stale_floor_s", "fence_brake", "corner_accel", "elastic_max",
                     "corner_allow_m", "corner_look_m", "swap_s", "hold_mem_s", "adapt_max",
-                    "apron_front_m", "apron_back_m", "apron_half_m", "holds_per_side", "nav_lost_land_s", "rc_lost_s", "crash_tilt_deg", "crash_sink_ms", "fc_silent_s")
+                    "apron_front_m", "apron_back_m", "apron_half_m", "holds_per_side", "nav_lost_land_s", "rc_lost_s", "crash_tilt_deg", "crash_sink_ms", "fc_silent_s", "until_found_max_s")
         for name in positive:
             if not getattr(self, name) > 0:
                 problems.append(f"{name} must be positive, got {getattr(self, name)}")
