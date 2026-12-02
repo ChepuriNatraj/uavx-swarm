@@ -132,13 +132,14 @@ class Plan:
     images: int = 0
     acks: tuple = ()
     age: float = 0.0
+    swap: int = 0
 
     def key(self):
         return (self.epoch, self.seq)
 
 
 def pack_plan(p):
-    flags = (1 if p.off else 0) | (2 if p.ended else 0)
+    flags = (1 if p.off else 0) | (2 if p.ended else 0) | ((p.swap & 31) << 3)
     holds = tuple(p.holds) + (0,) * (6 - len(p.holds))
     out = struct.pack("<HHHbBBBBHHH", p.epoch & 0xFFFF, p.seq & 0xFFFF, int(round(p.u * 10)) & 0xFFFF, max(-127, min(127, int(round(p.v * 10)))), flags, p.joiner, p.leaving, p.land, min(65535, int(p.age * 100)), p.delivered, p.images)
     out += bytes(holds[:6])
@@ -163,7 +164,7 @@ def unpack_plan(buf, pos):
     for _ in range(n):
         acks.append(struct.unpack_from("<BBI", buf, pos))
         pos += 6
-    plan = Plan(epoch=epoch, seq=seq, u=u / 10.0, v=v / 10.0, off=bool(flags & 1), ended=bool(flags & 2), joiner=joiner, leaving=leaving, land=land, members=members, holds=holds, delivered=delivered, images=images, acks=tuple(acks), age=age / 100.0)
+    plan = Plan(epoch=epoch, seq=seq, u=u / 10.0, v=v / 10.0, off=bool(flags & 1), ended=bool(flags & 2), joiner=joiner, leaving=leaving, land=land, members=members, holds=holds, delivered=delivered, images=images, acks=tuple(acks), age=age / 100.0, swap=flags >> 3)
     return plan, pos
 
 

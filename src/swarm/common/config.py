@@ -55,6 +55,13 @@ class Settings:
     corner_look_m: float = 44.0
 
     elastic_max: int = 16
+    cover_spacing_m: float = 0.0
+    sweep_start_n: int = 0
+    lag_slow_m: float = 15.0
+    lag_span_m: float = 30.0
+    top_relief: bool = False
+    top_relief_max: int = 2
+    top_relief_lead_s: float = 60.0
     elastic_fit_s: float = 70.0
     elastic_want_s: float = 45.0
     battery_swap: bool = True
@@ -169,9 +176,13 @@ class Settings:
             problems.append(f"par_land must be 1 (one landing at a time) or 2, got {self.par_land}")
         for name in ("leash_m", "recall_sweep_margin_s", "tip_grace_s", "stale_hop_s", "stale_base_s", "plan_hop_s", "inset", "link_margin_m", "ff_blend_m", "fence_margin_m", "cap_margin_s", "land_reserve_s", "hard_stop_s",
                      "land_settle_s", "leave_look_s", "adapt_dwell_s", "guard_age_s", "silent_guard_s", "deaf_step_cap", "survivor_reach_m", "elastic_fit_s", "elastic_want_s",
-                     "hold_fence_margin_m", "hold_lane_extra_m"):
+                     "hold_fence_margin_m", "cover_spacing_m", "hold_lane_extra_m", "lag_slow_m"):
             if getattr(self, name) < 0.0:
                 problems.append(f"{name} cannot be negative, got {getattr(self, name)}")
+        if self.lag_span_m <= 0.0:
+            problems.append(f"lag_span_m must be positive, got {self.lag_span_m}")
+        if self.sweep_start_n < 0:
+            problems.append(f"sweep_start_n cannot be negative, got {self.sweep_start_n}")
         if problems:
             raise ValueError("bad mission settings: " + "; ".join(problems))
 

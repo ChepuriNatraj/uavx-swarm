@@ -103,6 +103,9 @@ class Geometry:
     def _arm_size(self):
         n = len(self.gates)
         self.need = self.need_len(self.far) if self.s.shape == "hub" else n + max(1, math.ceil(max(0.0, self.far - self.s0) / self.hop) + 1)
+        self.radio_need = self.need
+        if self.s.cover_spacing_m > 0.0:
+            self.need = max(self.need, min(self.s.elastic_max, math.ceil(self.far / self.s.cover_spacing_m)))
         self.safe_cap = self.cap_len(self.near)
         m = min(self.need, self.safe_cap)
         while m > 1 and m + self.spares_for(m) > self.vehicles:
@@ -488,7 +491,7 @@ class Geometry:
         return {
             **split,
             "r_comm": s.r_comm, "r_safe": s.r_safe, "t_max_s": s.t_max_s, "n_sites": s.n_sites, "vehicles": self.vehicles,
-            "arm": self.m, "arm_needed_for_full_reach": self.need, "arm_cap_from_r_safe": self.safe_cap,
+            "arm": self.m, "arm_needed_for_full_reach": self.radio_need, "arm_needed_for_camera_cover": self.need, "cover_spacing_m": s.cover_spacing_m, "arm_cap_from_r_safe": self.safe_cap,
             "reach_m": round(self.reach, 1), "far_m": round(self.far, 1), "clipped": self.clipped,
             "scouts": 0, "spares": self.vehicles - self.m,
             "usable_flight_s": round(self.usable_s), "ground_cycle_s": round(self.ground_s),

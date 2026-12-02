@@ -57,7 +57,7 @@ def arm_target(d, now, dt, mem, conn, deaf):
             while n < 60 and r > 4.0 and math.dist(g.arm_point(u, r), (outer["x"], outer["y"])) < g.sep_min + 2.0:
                 r -= 2.0
                 n += 1
-    inner_id = mem[k - 1] if k > 0 else (d.plan.joiner if d.plan.joiner and d.plan.joiner != d.id else 0)
+    inner_id = mem[k - 1] if k > 0 else (d.plan.joiner if d.plan.joiner and d.plan.joiner != d.id and not d.plan.swap else 0)
     if inner_id:
         inner = d.table.get(inner_id)
         if inner is not None and now - inner["t_info"] < 2.5 and inner["state"] in (ARM, JOIN, TAKEOFF) and inner["z"] > 5.0:
@@ -176,6 +176,19 @@ def fly_join(d, now, dt, batt, conn):
     if d.id in d.plan.members and conn:
         d.set_state(ARM, "joined the arm at the root")
         return
+    if d.plan.joiner == d.id:
+        d.swap_target = d.plan.swap
+    tgt = getattr(d, "swap_target", 0)
+    if tgt and tgt in mem and fly_swap(d, now, mem, length, batt, tgt):
+        return
+    if tgt:
+        d.goto(d.pos[0], d.pos[1], max(d.pos[2], s.gate_z))
+        d.join_ready = False
+        if now - d.state_t > 300.0 or batt <= d.home_time() + s.land_reserve_s:
+            d.swap_target = 0
+            d.reason = "swap not confirmed"
+            d.start_leave("swap target gone")
+        return
     if mem:
         root = d.table.get(mem[0])
         first = g.slot_radii(len(mem), length, d.plan.off)[0]
@@ -193,6 +206,56 @@ def fly_join(d, now, dt, batt, conn):
     if now - d.state_t > 90.0 or (conn and d.plan.joiner != d.id and now - d.state_t > 8.0) or batt <= d.home_time() + s.land_reserve_s:
         d.reason = "join not confirmed"
         d.start_leave("join not confirmed")
+
+
+def fly_swap(d, now, mem, length, batt, tgt):
+    s, g = d.s, d.g
+    x = d.table.get(tgt)
+    if x is None:
+        return False
+    k = mem.index(tgt)
+    r = arm_radii(d, mem, length, now)[k]
+    if d.plan.v > 0.1:
+        d.swap_dir = 1.0
+    elif d.plan.v < -0.1:
+        d.swap_dir = -1.0
+    sgn = getattr(d, "swap_dir", 1.0)
+    u = d.u_geo
+    here = g.arm_point(u, r)
+    wait = None
+    for side in (sgn, -sgn):
+        for step in range(5, 400, 5):
+            ub = max(0.0, min(g.path_len, u - side * step))
+            p = g.arm_point(ub, r)
+            if math.dist(p, here) >= g.sep + 5.0:
+                wait = p
+                break
+        if wait is not None:
+            break
+    if wait is None:
+        return False
+    far = d.dist_xy(wait)
+    ub2 = max(0.0, min(g.path_len, u + d.plan.v * 0.5))
+    w2 = g.arm_point(ub2, r)
+    vx, vy = (w2[0] - here[0]) / 0.5, (w2[1] - here[1]) / 0.5
+    if far > 6.0 and d.pos[2] < g.z_dead - 4.0 and far > 40.0:
+        d.goto(d.pos[0], d.pos[1], g.z_dead)
+        d.join_ready = False
+    elif far > 6.0:
+        d.goto(wait[0], wait[1], max(d.pos[2], g.z_dead) if far > 40.0 else d.pos[2], vx, vy)
+        d.join_ready = False
+    else:
+        crowd = any(now - e["t_info"] < 3.0 and e["z"] > 3.0 and e["z"] < d.pos[2] + 2.0 and abs(e["z"] - d.pos[2]) < g.sep + 2.0
+                    and math.hypot(e["x"] - d.pos[0], e["y"] - d.pos[1]) < g.sep + 2.0 for n, e in d.others())
+        d.goto(wait[0], wait[1], d.pos[2] if crowd else s.alt, vx, vy)
+        clear = now - x["t_info"] < 3.0 and math.hypot(x["x"] - d.pos[0], x["y"] - d.pos[1]) >= g.sep_min - 1.0
+        d.join_ready = abs(d.pos[2] - s.alt) < 3.0 and clear
+        if d.join_ready:
+            d.trigger = d.trigger or (now - d.last_beacon > 0.3)
+    if now - d.state_t > 300.0 or batt <= d.home_time() + s.land_reserve_s:
+        d.reason = "swap not confirmed"
+        d.start_leave("swap not confirmed")
+    return True
 
 
 def fly_arm(d, now, dt, batt, conn, cut_for):

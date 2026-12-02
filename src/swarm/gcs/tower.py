@@ -34,6 +34,11 @@ class Tower(Node):
         self.rewind = None
         self.joiner = 0
         self.joiner_t = 0.0
+        self.swap_for = 0
+        self.swaps = 0
+        self.swapping = {}
+        self.swap_ready = {}
+        self.swap_t = {}
         self.leaving = 0
         self.leaving_t = 0.0
         self.last_leave_t = -1e9
@@ -87,7 +92,7 @@ class Tower(Node):
                     bitmap |= 1 << idx
                 acks.append((marker, lead, bitmap))
         return Plan(epoch=self.epoch, seq=self.plan_seq, u=self.u, v=self.v, off=self.off, ended=self.ended, joiner=self.joiner, leaving=self.leaving, land=self.land,
-                    members=tuple(self.members), holds=tuple(self.holds), delivered=delivered, images=images, acks=tuple(acks[:3]), age=0.0)
+                    members=tuple(self.members), holds=tuple(self.holds), delivered=delivered, images=images, acks=tuple(acks[:3]), age=0.0, swap=self.swap_for if self.joiner else 0)
 
     def step(self, now, frames):
         dt = 0.0 if self.last_step is None else max(0.0, min(1.0, now - self.last_step))
@@ -197,7 +202,7 @@ class Tower(Node):
     def ready_pool(self, now):
         out = []
         for i, e in sorted(self.table.items()):
-            if i == GCS_ID or i in self.faulty or i in self.dead or i in self.members or i == self.joiner:
+            if i == GCS_ID or i in self.faulty or i in self.dead or i in self.members or i == self.joiner or i in self.swapping:
                 continue
             if e["state"] == PAD and now - e["t_direct"] < 6.0 and e["batt"] >= self.s.t_max_s - 2.0:
                 out.append(i)
@@ -206,10 +211,26 @@ class Tower(Node):
     def battery_order(self, now):
         return sorted((self.table[i]["batt"] - (now - self.table[i]["t_info"]), i) for i in self.members if i in self.table)
 
+    def swap_lead(self, i):
+        s, g = self.s, self.g
+        e = self.table.get(i)
+        far = g.far if e is None else math.hypot(e["x"] - s.gcs[0], e["y"] - s.gcs[1])
+        return g.z_dead / s.climb_ms + far / s.speed + (g.z_dead - s.alt) / s.descend_ms + 25.0
+
     def relief_due(self, now):
         s, g = self.s, self.g
         rows = self.battery_order(now)
         if len(rows) < self.target_m:
+            return False
+        if self.s.top_relief:
+            if len(self.swapping) >= self.s.top_relief_max:
+                return False
+            taken = set(self.swapping.values())
+            for r, (batt, i) in enumerate(rows):
+                if i in taken:
+                    continue
+                due = min(left - g.reserve_s - 35.0 * (j - r) for j, (left, _) in enumerate(rows) if j >= r)
+                return due - self.swap_lead(i) <= self.s.top_relief_lead_s
             return False
         pool = sum(1 for i, e in self.others() if i not in self.members and i not in self.dead and i not in self.faulty)
         interval = g.ground_s / max(1, pool) if s.battery_swap else 35.0
@@ -234,17 +255,37 @@ class Tower(Node):
             self.dispatch(now, launch_ok=not low and not landing.landing_now(self, now))
         recall.release_next(self, now)
 
+    def hand_over(self, i):
+        j = self.swap_ready.pop(i, 0)
+        if not j or self.swapping.get(j) != i:
+            self.remove(i, "it has climbed out of the line")
+            return
+        k = self.members.index(i)
+        self.members[k] = j
+        self.epoch += 1
+        self.swaps += 1
+        self.force_beacon = True
+        if self.leaving == i:
+            self.leaving = 0
+        del self.swapping[j]
+        if self.joiner == j:
+            self.joiner, self.swap_for = 0, 0
+        self.log(f"drone {j} takes slot {k} from drone {i} (relief from the top); arm is now {self.members}")
+
     def check_members(self, now):
         s, g = self.s, self.g
         for i in list(self.members):
             e = self.table.get(i)
             if e is None:
                 continue
+            if i in self.swap_ready and (e["state"] == HOME or (e["state"] == LEAVE and e["z"] >= g.z_in - 4.0)):
+                self.hand_over(i)
+                continue
             if e["state"] in OUT_OF_ARM:
                 self.remove(i, f"it reports state {state_name(e['state'])}")
             elif e["state"] == LEAVE and e["z"] >= g.z_in - 4.0:
                 self.remove(i, "it has climbed out of the line")
-            elif e["state"] == LEAVE and now - e["t_info"] > (g.leave_limit(self.members.index(i)) if self.ended else 6.0):
+            elif e["state"] == LEAVE and now - e["t_info"] > (g.leave_limit(self.members.index(i)) if self.ended or i in self.swap_ready else 6.0):
                 self.leave_hold_until = now + LEAVE_UNSEEN_GAP_S
                 self.remove(i, "no news of its climb in time")
             elif i == self.members[0] and e["state"] in (ARM, JOIN):
@@ -271,7 +312,46 @@ class Tower(Node):
             self.leave_hold_until = now + LEAVE_UNSEEN_GAP_S
             self.remove(self.leaving, "did not confirm leaving in 45 s")
 
+    def next_target(self, now):
+        taken = set(self.swapping.values())
+        for batt, i in self.battery_order(now):
+            if i not in taken and i != self.leaving:
+                return i
+        return 0
+
+    def swap_step(self, now):
+        for j, x in list(self.swapping.items()):
+            e = self.table.get(j)
+            if x not in self.members:
+                nx = self.next_target(now) if self.joiner in (0, j) else 0
+                if nx:
+                    self.swapping[j] = nx
+                    self.log(f"drone {x} left before its swap: drone {j} now heads for drone {nx}")
+                    if self.joiner in (0, j):
+                        self.joiner, self.swap_for, self.joiner_t = j, nx, now
+                        self.force_beacon = True
+                continue
+            o = self.table.get(x)
+            if e is not None and o is not None and e["state"] == JOIN and now - e["t_info"] < 15.0 and now - o["t_info"] < 15.0 and math.hypot(e["x"] - o["x"], e["y"] - o["y"]) < 80.0:
+                if self.leaving == 0 and o["state"] == ARM:
+                    self.set_leaving(now, x, f"battery swap: drone {j} is beside it")
+                    self.swap_ready[x] = j
+            elif now - self.swap_t.get(j, now) > 300.0 or (e is not None and e["state"] not in (TAKEOFF, JOIN, PAD) and now - self.swap_t.get(j, now) > 20.0):
+                self.log(f"drone {j} dropped from the swap for drone {x} (state {state_name(e['state']) if e else '?'})")
+                del self.swapping[j]
+                if self.joiner == j:
+                    self.joiner, self.swap_for = 0, 0
+        if self.joiner in self.swapping:
+            e = self.table.get(self.joiner)
+            if now - self.joiner_t > 15.0 and e is not None and e["z"] > 12.0:
+                self.joiner, self.swap_for = 0, 0
+                self.force_beacon = True
+            return True
+        return False
+
     def check_joiner(self, now):
+        if self.s.top_relief and self.swap_step(now):
+            return
         if not self.joiner:
             return
         e = self.table.get(self.joiner)
@@ -315,6 +395,12 @@ class Tower(Node):
         elif want_launch and launch_ok:
             self.joiner = pool[0]
             self.joiner_t = now
+            self.swap_for = 0
+            if self.s.top_relief and not short and self.members:
+                self.swap_for = self.next_target(now)
+                self.swapping[pool[0]] = self.swap_for
+                self.swap_t[pool[0]] = now
+                self.log(f"drone {pool[0]} launched to replace drone {self.swap_for} in its slot")
             self.launches += 1
             self.force_beacon = True
             self.log(f"drone {pool[0]} cleared for takeoff to join the arm ({len(self.members)} of {self.target_m} in place)")

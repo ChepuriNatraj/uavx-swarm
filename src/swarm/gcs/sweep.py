@@ -184,7 +184,7 @@ def advance(t, now, dt):
         t.regroup_until = -1e9
     if not t.started:
         pool = t.ready_pool(now)
-        if len(mem) >= t.target_m or (not pool and t.joiner == 0) or now > 400.0:
+        if len(mem) >= t.target_m or (not pool and t.joiner == 0) or now > 400.0 or (s.sweep_start_n > 0 and len(mem) >= s.sweep_start_n):
             t.started = True
             t.log(f"arm of {len(mem)} in place: sweep starts")
     if t.ended and s.recall_sweep:
@@ -193,7 +193,7 @@ def advance(t, now, dt):
     if stale or now < t.regroup_until or not t.started or (t.ended and not keep) or t.watch is not None:
         factor = 0.0
     else:
-        factor = max(0.15, min(1.0, 1.0 - (lag - 15.0) / 30.0))
+        factor = max(0.15, min(1.0, 1.0 - (lag - s.lag_slow_m) / s.lag_span_m))
         factor = min(factor, corner_speed(t, len(mem)) / s.tip_speed)
     rewind_sign = 0.0
     if t.rewind is not None and not t.ended:

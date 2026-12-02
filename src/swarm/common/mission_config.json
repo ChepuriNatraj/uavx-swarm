@@ -22,6 +22,6 @@
  "r_comm_bands": [
   {"min_m": 0.0, "max_m": 50.0, "set": {"stay_sticky": true, "leash_m": 4.0}},
   {"min_m": 50.0, "max_m": 90.0, "set": {"stay_sticky": false, "leash_m": 0.0}},
-  {"min_m": 90.0, "max_m": 1000000.0, "set": {"stay_sticky": false, "leash_m": 0.0, "recall_sweep": true, "tip_gcs_grace": true, "land_sep_scale": true}}
+  {"min_m": 90.0, "max_m": 1000000.0, "set": {"stay_sticky": false, "leash_m": 0.0, "recall_sweep": true, "tip_gcs_grace": true, "land_sep_scale": true, "cover_spacing_m": 120.0, "sweep_start_n": 1, "lag_slow_m": 80.0, "lag_span_m": 80.0, "tip_speed": 10.0}}
  ]
 }

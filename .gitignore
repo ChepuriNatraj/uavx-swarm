@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 runs/
 /docs/local-walkthrough/
+src/swarm/environment/fastsim.py
+src/swarm/comms/linkmodel.py
+src/tests/
+lab/
