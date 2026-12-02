@@ -175,10 +175,12 @@ def watch_outer_neighbour(d, now, mem, k, tx, ty):
 
 def watch_inner_neighbour(d, now, mem, k, tx, ty, conn, cut_for):
     s, g = d.s, d.g
-    if conn or k < 1 or d.plan.ended:
+    if conn or k < 2 or d.plan.ended:
         return
     j = mem[k - 1]
     e = d.entry(j)
+    if e["x"] >= s.extent[0]:
+        return
     if math.hypot(e["x"] - d.pos[0], e["y"] - d.pos[1]) > max(g.hop + 3.0, s.r_comm - 4.0):
         return
     need = s.fail_notice_s * d.loss_factor(now)
@@ -187,8 +189,7 @@ def watch_inner_neighbour(d, now, mem, k, tx, ty, conn, cut_for):
         d.tomb |= 1 << j
         d.trigger = True
         d.add_ghost(e, now)
-        if e["x"] < s.extent[0]:
-            d.gate_fill = True
+        d.gate_fill = True
         lost = roles.arm_role(k - 1, len(mem), len(g.gates))
         d.log(f"cut off from the ground station and inner neighbour {j} ({lost}) silent for {quiet:.1f} s: marked dead, moving in to its slot")
 
