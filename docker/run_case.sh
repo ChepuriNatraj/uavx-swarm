@@ -2,7 +2,7 @@
 set -u
 if [ "$#" -lt 2 ]; then
   echo "usage: run_case.sh <label> <seed> [KEY=VAL...]" >&2
-  echo "  KEY=VAL: T_MAX, R_SAFE, R_COMM edit test/params.yaml; VEHICLES=N sets the drone count (default from mission_config.json)" >&2
+  echo "  KEY=VAL: T_MAX, R_SAFE, R_COMM edit test/params.yaml; VEHICLES=N sets the drone count (default: enough for an arm that reaches the far corner plus battery spares, from R_COMM, R_SAFE and T_MAX)" >&2
   echo "  anything else, for example SWARM_CONFIG='{...}', is passed to the mission as an environment variable" >&2
   echo "  env: IMAGE (default sky_sprinters/uavx-swarm:latest), OUT_DIR (default ./uavx_results), GPUS (default all)," >&2
   echo "       CPUS (limit, default none), PANEL_PORT (host port of the control panel, default 8047, 0 = no panel page)" >&2
@@ -96,6 +96,11 @@ cd /workspace/test
 if [ -z "${VEHICLES}" ]; then
   VEHICLES="$(python3 -c "import json; print(json.load(open(\"stage2/swarm/common/mission_config.json\"))[\"vehicles\"])")"
 fi
+if [ "${VEHICLES}" = "auto" ]; then
+  PADS="$(cd /workspace/uavsim && python3 -c "from uavsim.site import SiteLayout; print(SiteLayout().pad_capacity)" 2>/dev/null || echo 24)"
+  VEHICLES="$(cd stage2 && python3 -c "import yaml; from swarm.common.config import fleet_from_params; print(fleet_from_params(yaml.safe_load(open(\"../params.yaml\")), pads=${PADS}))")"
+  echo "fleet: ${VEHICLES} drones (the site has ${PADS} pads)"
+fi
 case "${VEHICLES}" in
   ""|*[!0-9]*) echo "could not determine vehicle count: ${VEHICLES}" >&2; exit 1 ;;
 esac
@@ -120,7 +125,10 @@ fi
 if [ "${UP_STATUS}" -eq 0 ]; then
   echo "world is up; mission running (this takes hours: the simulator runs slower than real time)"
   docker exec -e FLEET_LABEL="${LABEL}" ${ENVS[@]+"${ENVS[@]}"} "${NAME}" bash -c "source /opt/ros/humble/setup.bash && cd /workspace/test/stage2 && python3 swarm_run.py" > "${OUT}/mission.log" 2>&1
-  echo "mission exited $?"
+  MISSION_STATUS=$?
+  echo "mission exited ${MISSION_STATUS}"
+else
+  MISSION_STATUS="${UP_STATUS}"
 fi
 
 docker exec "${NAME}" bash -c "source /opt/ros/humble/setup.bash && cd /workspace/uavsim && ./bin/uavsim down /workspace/test/stage2/fleet.yaml" > "${OUT}/down.log" 2>&1
@@ -153,10 +161,14 @@ SCORE_STATUS=$?
 docker cp "${NAME}:/workspace/test/stage2/runs/${RUN_NAME}" "${OUT}/" >/dev/null || { echo "docker cp of the run folder failed" >&2; exit 1; }
 docker cp "${NAME}:/workspace/uavsim/uavsim_runs" "${OUT}/" >/dev/null 2>&1 || echo "warning: the organizers' run archive (uavsim_runs) was not copied" >&2
 
-echo "${LABEL} finished (scorer exit ${SCORE_STATUS})"
+echo "${LABEL} finished (mission exit ${MISSION_STATUS}, scorer exit ${SCORE_STATUS})"
 echo "results: ${OUT}/${RUN_NAME}"
 echo "score:   ${OUT}/${RUN_NAME}/score.json"
 echo "log:     ${OUT}/score.log"
 echo "organizers' run archive: $(ls "${OUT}"/uavsim_runs/*.tar.gz 2>/dev/null | tail -1)"
 echo "team log: ${OUT}/${RUN_NAME}/team_log/"
+if [ "${MISSION_STATUS}" -ne 0 ]; then
+  echo "the mission failed (exit ${MISSION_STATUS}); see ${OUT}/mission.log and fleet.json" >&2
+  exit "${MISSION_STATUS}"
+fi
 exit "${SCORE_STATUS}"

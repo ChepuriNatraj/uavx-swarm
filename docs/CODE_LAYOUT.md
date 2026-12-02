@@ -15,6 +15,7 @@ The package is split by where the code runs: on a drone, on the ground station (
 | Module | What it does | Where it runs |
 |---|---|---|
 | `states.py` | state numbers and names (pad, takeoff, join, arm, leave, home, hold, final, ...) and the GCS id | everywhere |
+| `roles.py` | role names (root, gate relay, searcher, tip, survivor guard, spare, joiner, leaver, returning, emergency, lost), what each does, who watches it and what happens when it fails; `arm_role` and `role_of` name a drone from its arm slot and state | GCS, drone agent, fast sim, panel |
 | `config.py` | `Settings` (mission values and tunables, validated at start-up), the pad grid, the drone and GCS radio ranges | everywhere |
 | `mission_config.json` | shipped setting values: one base section and one section per R_COMM band; read by `config.py` | everywhere |
 | `geometry.py` | `Geometry`: values derived from the settings (sweep path, apron, gates, timing, arm size, hold points, recall time) | everywhere |

@@ -173,7 +173,7 @@ def main():
                 (na, p), (nb, q) = air[a], air[b]
                 d3 = math.dist((p["x"], p["y"], p["z"]), (q["x"], q["y"], q["z"]))
                 if min_sep["m"] is None or d3 < min_sep["m"]:
-                    min_sep = {"m": round(d3, 1), "pair": [na, nb], "t": round(p["t"], 1), "states": [p["state"], q["state"]]}
+                    min_sep = {"m": d3, "pair": [na, nb], "t": round(p["t"], 1), "states": [p["state"], q["state"]]}
                 if d3 < r_safe:
                     close = True
                     key = (na, nb)
@@ -333,7 +333,7 @@ def main():
         "whole_arm_connected_pct": round(100.0 * conn["arm_whole"] / samples, 1),
         "arm_connected_pct": round(100.0 * conn["arm_frac"] / samples, 1),
         "mission_drones_connected_pct": round(100.0 * conn["mission_frac"] / samples, 1),
-        "min_separation": min_sep,
+        "min_separation": dict(min_sep, m=None if min_sep["m"] is None else round(min_sep["m"], 1)),
         "below_r_safe_s": round(below, 1),
         "close_calls": close_calls,
         "over_battery": sorted(set(over)),

@@ -131,7 +131,7 @@ def recall_sweep_check(t, now):
     s = t.s
     if t.sweep_frozen:
         return
-    n_left = len(t.members)
+    still_out = set(t.members)
     far = 0.0
     for i in t.members:
         e = t.table.get(i)
@@ -139,7 +139,8 @@ def recall_sweep_check(t, now):
             far = max(far, math.hypot(e["x"] - s.gcs[0], e["y"] - s.gcs[1]))
     for j, o in t.others():
         if o["state"] in (LEAVE, HOME, HOLD, DESCEND, FINAL) and now - o["t_info"] < 30.0:
-            n_left += 1
+            still_out.add(j)
+    n_left = len(still_out)
     finish = now + s.land_slot_s * n_left + far / s.speed + s.recall_sweep_margin_s
     if finish >= t.g.land_by_s:
         t.sweep_frozen = True

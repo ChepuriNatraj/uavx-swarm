@@ -33,6 +33,7 @@ class Drone(Node):
         self.hard_stops = 0
         self.join_ready = False
         self.entered = False
+        self.gate_fill = False
         self.retreat = 0.0
         self.fenced = False
         self.nbr = None
@@ -53,6 +54,7 @@ class Drone(Node):
         self.detected = {}
         self.health = failsafe.Health()
         self.nav_home = False
+        self.role = None
 
     def set_state(self, state, why=""):
         if state != self.state:
@@ -173,7 +175,7 @@ class Drone(Node):
         if self.pos[2] > 3.0 and self.state not in (PAD, LANDED, TAKEOFF, FINAL) and guards.row_yield(self, x, y, z):
             x, y, z = self.pos[0], self.pos[1], self.pos[2]
             vx = vy = 0.0
-        if self.state in IN_FIELD:
+        if self.state in IN_FIELD and not self.gate_fill:
             x, y, vx, vy = guards.fence_clamp(self, x, y, vx, vy)
         else:
             self.fenced = False

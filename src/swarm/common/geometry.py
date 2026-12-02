@@ -227,6 +227,9 @@ class Geometry:
             self.lane_x = other.lane_x
         return self
 
+    def full_fleet(self):
+        return self.radio_need + self.spares_for(self.radio_need)
+
     def spares_for(self, m):
         return max(2, math.ceil(m * self.ground_s / self.usable_s) + 1)
 

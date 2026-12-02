@@ -5,7 +5,7 @@ from .codec import Ack, Cust, K_CHUNK, K_REPORT
 from ..common.geometry import Geometry
 from ..common.states import AIRBORNE, GCS_ID, PAD
 
-GOSSIP_ROWS = 24
+GOSSIP_ROWS = 60
 REFORM_SETTLE_S = 3.0
 GOSSIP_TRIM_ROWS = 6
 GOSSIP_RELAY_LAG_S = 0.25

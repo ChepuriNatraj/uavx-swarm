@@ -476,7 +476,7 @@ def main():
         wall = time.time()
         mode = sp.get("mode", "idle")
         north, east, alt, yaw, boot_ms, armed, ap_mode = state.snapshot()
-        key = (mode, round(sp.get("x", 0.0), 1), round(sp.get("y", 0.0), 1), round(sp.get("z", 0.0), 1))
+        key = (mode, round(sp.get("x", 0.0), 1), round(sp.get("y", 0.0), 1), round(sp.get("z", 0.0), 1), round(sp.get("vx", 0.0), 1), round(sp.get("vy", 0.0), 1))
         if mode != "climb":
             drone.rc_release()
         if mode == "idle":

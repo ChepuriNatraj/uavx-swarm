@@ -1,6 +1,7 @@
 import math
 
 from . import guards, recovery
+from ..common import roles
 from ..gcs import recall
 from ..common.states import AIRBORNE, ARM, DIVERT, EMERG, HOME, JOIN, LEAVE, PAD, TAKEOFF
 
@@ -14,7 +15,11 @@ def radial(d, e):
 def arm_radii(d, mem, length, now):
     s, g = d.s, d.g
     edge = s.extent[0]
-    if d.state == ARM and d.pos[0] >= edge + 2.0:
+    if d.gate_fill and d.pos[0] < edge:
+        d.gate_fill = False
+    if d.gate_fill:
+        d.entered = False
+    elif d.state == ARM and d.pos[0] >= edge + 2.0:
         d.entered = True
     outside, inside = [], []
     for j in mem:
@@ -164,7 +169,28 @@ def watch_outer_neighbour(d, now, mem, k, tx, ty):
         d.tomb |= 1 << j
         d.trigger = True
         d.add_ghost(e, now)
-        d.log(f"outer neighbour {j} silent for {min(quiet, now - e['t_direct']):.1f} s: marked dead")
+        lost = roles.arm_role(k + 1, len(mem), len(g.gates))
+        d.log(f"outer neighbour {j} ({lost}) silent for {min(quiet, now - e['t_direct']):.1f} s: marked dead")
+
+
+def watch_inner_neighbour(d, now, mem, k, tx, ty, conn, cut_for):
+    s, g = d.s, d.g
+    if conn or k < 1 or d.plan.ended:
+        return
+    j = mem[k - 1]
+    e = d.entry(j)
+    if math.hypot(e["x"] - d.pos[0], e["y"] - d.pos[1]) > max(g.hop + 3.0, s.r_comm - 4.0):
+        return
+    need = s.fail_notice_s * d.loss_factor(now)
+    quiet = now - e["t_direct"]
+    if cut_for > need and quiet > need and now - e["t_info"] > need and d.dist_xy((tx, ty)) < 12.0 and e["state"] == ARM and d.plan.leaving != j:
+        d.tomb |= 1 << j
+        d.trigger = True
+        d.add_ghost(e, now)
+        if e["x"] < s.extent[0]:
+            d.gate_fill = True
+        lost = roles.arm_role(k - 1, len(mem), len(g.gates))
+        d.log(f"cut off from the ground station and inner neighbour {j} ({lost}) silent for {quiet:.1f} s: marked dead, moving in to its slot")
 
 
 def fly_join(d, now, batt, conn):
@@ -217,6 +243,10 @@ def fly_arm(d, now, dt, batt, conn, cut_for):
             d.start_leave("battery rule")
         return
     tx, ty, vx, vy, k = arm_target(d, now, dt, mem, conn, deaf)
+    role = roles.arm_role(k, len(mem), len(d.g.gates))
+    if role != d.role:
+        d.log(f"my role is now {role} (slot {k + 1} of {len(mem)}): {roles.ROLE_INFO[role]['job']}")
+        d.role = role
     if deaf:
         tx, ty = recovery.deaf_station(d, now)
         vx = vy = 0.0
@@ -240,3 +270,4 @@ def fly_arm(d, now, dt, batt, conn, cut_for):
     d.goto(tx, ty, z, vx, vy)
     if not deaf:
         watch_outer_neighbour(d, now, mem, k, tx, ty)
+        watch_inner_neighbour(d, now, mem, k, tx, ty, conn, cut_for)

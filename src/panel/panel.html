@@ -65,7 +65,7 @@ pre{margin:0;white-space:pre-wrap;color:var(--dim);font:12px/1.4 ui-monospace,mo
 </section>
 <section class="card" id="controls"><h2>Simulated fault controls</h2>
 <div class="row"><label for="ber">Bit error rate</label><input id="ber" type="range" min="0" max="7" step="1" value="0"><b id="berv">0%</b><button id="berset">Apply</button></div>
-<div class="row"><label for="rc">R_COMM (m)</label><input id="rc" type="number" min="1" max="100" step="5" value="50"><button id="rcset">Apply</button></div>
+<div class="row"><label for="rc">R_COMM (m)</label><input id="rc" type="number" min="1" max="100" step="5" placeholder="live"><button id="rcset">Apply</button></div>
 <div id="note" role="status"></div>
 </section>
 <div class="card"><h2>Drones</h2><p class="hint" id="fleet"></p><div class="scroll"><table id="drones" aria-label="Drone status and controls"></table></div></div>
@@ -169,7 +169,7 @@ function render(s){
   const faultColumn=controlsOff?"":"<th>Faults</th>";
   let h=`<tr><th>Drone</th><th>State</th><th>Role</th><th>Battery (s)</th><th>Link</th>${faultColumn}</tr>`;
   for(const [n,d] of Object.entries(gcs.drones||{}).sort((a,b)=>a[0]-b[0])){
-    const id=Number(n),role=members.includes(id)?"arm "+(members.indexOf(id)+1):(gcs.scouts||[]).includes(id)?"scout":id===gcs.joiner?"joining":"";
+    const id=Number(n),slot=members.includes(id)?" (slot "+(members.indexOf(id)+1)+")":"",role=esc(d.role||"")+slot;
     const link=off.has(id)?'<span class="warn">radio off</span>':conn.has(id)?'<span class="ok">to GCS</span>':'<span class="bad">cut off</span>';
     const actions=controlsOff?"":`<td><button class="kill" data-a="kill" data-n="${id}">Kill</button> <button data-a="${off.has(id)?"unmute":"mute"}" data-n="${id}">${off.has(id)?"Link on":"Link off"}</button></td>`;
     h+=`<tr><td>${id}</td><td>${dead.has(id)?'<span class="bad">presumed lost</span>':esc(d.state)}</td><td>${role}</td><td>${count(d.batt)}</td><td>${link}</td>${actions}</tr>`;

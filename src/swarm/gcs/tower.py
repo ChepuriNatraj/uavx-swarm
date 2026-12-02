@@ -5,11 +5,13 @@ from ..drone import landing
 from . import recall, sweep
 from ..comms.codec import Ack, Beacon, K_CHUNK, K_REPORT, Plan, T_BEACON, T_CUST
 from ..comms.node import Node
+from ..common import roles
 from ..common.states import ARM, DEAD, DESCEND, DIVERT, EMERG, FINAL, GCS_ID, HOLD, HOME, JOIN, LANDED, LEAVE, NAVLOST, PAD, TAKEOFF, state_name
 
 OUT_OF_ARM = (HOME, DESCEND, HOLD, FINAL, LANDED, EMERG, PAD, DEAD, DIVERT, NAVLOST)
 LOW_NEAR_PADS = (TAKEOFF, JOIN, ARM, FINAL, EMERG)
 LEAVE_UNSEEN_GAP_S = 20.0
+ROOT_PULL_IN_S = 45.0
 
 
 class Tower(Node):
@@ -59,6 +61,7 @@ class Tower(Node):
         self.watch_queue = []
         self.watched = set()
         self.watch_log = []
+        self.role_seen = {}
 
     def on_range_notice(self, now, r_comm):
         if super().on_range_notice(now, r_comm):
@@ -164,12 +167,31 @@ class Tower(Node):
                 self.log(f"image for marker {c.marker} complete ({len(got)} chunks, taken by drone {c.cap})" + ("" if latency is None else f", {latency:.1f} s after detection"))
                 self.force_beacon = True
 
+    def role(self, i):
+        e = self.table.get(i)
+        state = e["state"] if e is not None else None
+        guard = self.watch["holder"] if self.watch is not None else None
+        return roles.role_of(i, state, self.members, len(self.g.gates), self.joiner, self.leaving, guard, self.dead)
+
+    def role_map(self):
+        return {i: self.role(i) for i in self.table if i != GCS_ID}
+
+    def announce_roles(self):
+        now_roles = {i: roles.arm_role(k, len(self.members), len(self.g.gates)) for k, i in enumerate(self.members)}
+        for name in (roles.ROOT, roles.TIP):
+            old = [i for i, r in self.role_seen.items() if r == name]
+            new = [i for i, r in now_roles.items() if r == name]
+            if new and new != old:
+                self.log(f"drone {new[0]} is now the {name}" + (f" (was drone {old[0]})" if old else ""))
+        self.role_seen = now_roles
+
     def remove(self, i, why, dead=False):
         if i in self.members:
+            label = roles.arm_role(self.members.index(i), len(self.members), len(self.g.gates))
             self.members.remove(i)
             self.epoch += 1
             self.force_beacon = True
-            self.log(f"drone {i} removed from the arm: {why}; arm is now {self.members}")
+            self.log(f"drone {i} ({label}) removed from the arm: {why}; arm is now {self.members}; {roles.ROLE_INFO[label]['on_loss']}")
         if dead:
             self.dead.add(i)
             self.kills_seen.append((round(self.now, 1), i))
@@ -221,6 +243,7 @@ class Tower(Node):
         if self.joiner == 0 and self.land == 0 and not self.low_near_pads(now):
             self.dispatch(now, launch_ok=not landing.final_in_air(self, now))
         recall.release_next(self, now)
+        self.announce_roles()
 
     def check_members(self, now):
         s, g = self.s, self.g
@@ -247,8 +270,11 @@ class Tower(Node):
                     self.root_ref = now + grace - s.fail_notice_s
                 quiet = now - max(e["t_direct"], self.root_ref)
                 need = s.fail_notice_s * self.loss_factor(now)
+                far = math.hypot(e["x"] - s.gcs[0], e["y"] - s.gcs[1], e["z"]) > g.hop_gcs + 5.0
+                if far and quiet <= need + ROOT_PULL_IN_S:
+                    continue
                 if quiet > need and now - e["t_info"] > need:
-                    self.remove(i, "root silent", dead=True)
+                    self.remove(i, "root silent" + (" and still out of range" if far else ""), dead=True)
 
     def check_leaving(self, now):
         if not self.leaving:
@@ -271,7 +297,7 @@ class Tower(Node):
             self.joiner = 0
         elif now - self.joiner_t > 80.0:
             self.faulty.add(self.joiner)
-            self.log(f"drone {self.joiner} did not join in time; marked faulty")
+            self.log(f"drone {self.joiner} (joiner) did not join in time; marked faulty; {roles.ROLE_INFO[roles.JOINER]['on_loss']}")
             self.joiner = 0
 
     def low_near_pads(self, now):
@@ -299,6 +325,6 @@ class Tower(Node):
             self.joiner_t = now
             self.launches += 1
             self.force_beacon = True
-            self.log(f"drone {pool[0]} cleared for takeoff to join the arm ({len(self.members)} of {self.target_m} in place)")
+            self.log(f"drone {pool[0]} (spare) cleared for takeoff to join the arm ({len(self.members)} of {self.target_m} in place)")
         elif waiting:
             landing.grant_land(self, now, waiting[0][1])

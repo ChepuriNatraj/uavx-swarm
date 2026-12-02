@@ -170,7 +170,7 @@ class Beacon:
 
 
 def pack_beacon(b):
-    out = struct.pack("<BBHhhHBHBIH", T_BEACON, b.src, b.seq & 0xFFFF, int(round(b.x * 10)), int(round(b.y * 10)), max(0, int(round(b.z * 10))), b.state, max(0, min(65535, int(b.batt))), b.hops, b.tomb, b.tomb_epoch & 0xFFFF)
+    out = struct.pack("<BBHhhHBHBQH", T_BEACON, b.src, b.seq & 0xFFFF, int(round(b.x * 10)), int(round(b.y * 10)), max(0, int(round(b.z * 10))), b.state, max(0, min(65535, int(b.batt))), b.hops, b.tomb, b.tomb_epoch & 0xFFFF)
     out += bytes([len(b.gossip)])
     for node, x, y, z, state, batt, age in b.gossip:
         out += struct.pack("<BhhBBBB", node, int(round(x)), int(round(y)), max(0, min(255, int(round(z)))), state, max(0, min(255, int(batt / 8))), max(0, min(255, int(age * 5) + 1)))
@@ -182,7 +182,7 @@ def pack_beacon(b):
 
 
 def unpack_beacon(buf):
-    head = "<BBHhhHBHBIH"
+    head = "<BBHhhHBHBQH"
     _, src, seq, x, y, z, state, batt, hops, tomb, tomb_epoch = struct.unpack_from(head, buf, 0)
     pos = struct.calcsize(head)
     n = buf[pos]

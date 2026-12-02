@@ -20,14 +20,35 @@ The swarm has to:
 
 The drones form one chain, the **arm**, from the GCS into the forest. The arm sweeps across the forest like a windscreen wiper.
 
-- **The arm is sized to the radio.** The GCS works out from `R_COMM` and `R_SAFE` how many drones the arm needs and how far apart they fly. With a radio range of 100 m it uses 13 drones that reach every corner of the forest; with 75 m or 50 m it uses 14 and reaches less far.
-- **The sweep starts at once.** At a radio range of 90 m and above the arm starts sweeping as soon as the first drone is in place, and the rest join at the GCS end while it moves, so the forest is searched from the first minute.
+- **The arm is sized to the radio.** The GCS works out from `R_COMM` and `R_SAFE` how many drones the arm needs and how far apart they fly. With a radio range of 100 m it uses 13 drones that reach every corner of the forest; with a shorter range it needs more drones to reach as far.
+- **The fleet is sized to the radio too.** Unless `VEHICLES` is given, `run_case.sh` picks enough drones for an arm that reaches the far corner plus battery spares, capped at the number of pads the organizers' site offers (24 today, a 4 x 6 grid). That gives 21 drones at 100 m and above and 24 at 75 m and 50 m.
+- **The sweep starts at once.** At every radio range the arm starts sweeping as soon as the first drone is in place, and the rest join at the GCS end while it moves, so the forest is searched from the first minute.
 - **Every drone does two jobs.** It looks at the ground below it, and it passes on the messages of the drones further out. Because the chain that searches is also the chain that carries messages, a site found anywhere on the arm is reported to the GCS at once, hop by hop.
 - **Batteries are rotated.** Before a drone runs low, a fresh one takes off and joins the arm next to the GCS, everyone moves one place outward, and the drone with the least battery flies home, lands, and can fly again later.
-- **Lost drones are replaced.** If a drone stops answering, its neighbours notice within a few seconds, the arm closes the gap, and a spare takes off.
+- **Lost drones are replaced.** If a drone stops answering, its neighbours notice within a few seconds, the arm closes the gap, and a spare takes off. If a relay in the corridor is lost and the drones beyond it can no longer reach the GCS, the next drone out flies back into the empty relay slot itself instead of waiting for the spare, so the arm reconnects in seconds.
 - **Reports are not lost.** A drone that finds a site while it is cut off keeps the report and delivers it when the chain is whole again.
 - **Each drone keeps itself safe.** It checks its own spacing, the edge of the flight area and its battery, even when it cannot hear the GCS.
 - **The search goes on until every site is found.** The swarm is not called home at a fixed time. It keeps sweeping, with batteries rotated as usual, until all ten sites have been reported with pictures, and only then brings the drones home one at a time. See "Search until every site is found" below.
+
+## Drone roles and what happens when one fails
+
+No drone is built for one job. Every drone is the same, and its role comes from where it is: its place in the arm, or what it is doing outside the arm. Roles move between drones all the time: when a fresh drone joins at the GCS end, everyone moves one place outward, and when a drone is lost, the next one takes its place. The names are defined in `src/swarm/common/roles.py`. The GCS log, each drone's log, the control panel and the fast-sim kill records all use these names.
+
+| Role | Where / what | Job | Who notices a failure | What happens when it fails |
+|---|---|---|---|---|
+| **Root** | first arm slot, next to the GCS | every report and plan passes through it | the GCS, after a few seconds of silence | removed from the arm; the next drone becomes root; a spare takes off and joins at the root |
+| **Gate relay** | arm slots over the gap between the GCS and the forest edge | carry messages into the forest | its inner neighbour | removed; outer drones close the gap inward; a spare joins at the root |
+| **Searcher** | arm slots inside the forest | sweep their camera strip and relay reports toward the root | its inner neighbour | removed; the remaining slots spread over the arm; a spare joins at the root |
+| **Tip** | last arm slot | covers the far end of the arm | its inner neighbour | removed; the next drone inward becomes the tip; a spare joins at the root |
+| **Survivor guard** | the arm drone nearest a survivor marker (added on top of its slot role) | holds over the survivor while the arm pauses | the GCS | the nearest remaining slot takes over the hold; if none is in reach, the arm resumes the sweep |
+| **Spare** | charged drone on its pad | waits to replace a lost or low-battery drone | the GCS | left out; the next spare is used |
+| **Joiner** | spare cleared for take-off | flies out and joins at the root | the GCS | marked faulty after 80 s without joining; another spare is cleared |
+| **Leaver** | arm drone told to go home (battery or mission end) | climbs out of the arm and flies home | the GCS | removed if it does not confirm within 45 s |
+| **Returning** | flying home, holding or landing | lands in turn through the landing queue | the GCS landing queue | its hold point and landing slot are freed for the next drone |
+| **Emergency** | emergency landing, divert or navigation loss | lands safely on its own | its own failsafe | already out of the arm; the arm was repaired as for its old role |
+| **Lost** | crashed, killed or presumed lost | none | the GCS | kept out of every plan until it reports from its pad again |
+
+A drone logs `my role is now tip (slot 13 of 13)` whenever its role in the arm changes. The GCS logs `drone 7 is now the root (was drone 4)`, and a removal reads `drone 12 (tip) removed from the arm: ...; the next drone inward becomes tip, a spare joins at the root`.
 
 ## Architecture
 
@@ -89,7 +110,7 @@ It prints `swarm code loads`.
 ./docker/run_case.sh demo1 17
 ```
 
-`demo1` is a name for the run and `17` is the seed that decides where the ten sites appear. The script starts the simulator, flies the whole mission with 21 drones, lands them, scores the run and copies the results to `./uavx_results/demo1/`.
+`demo1` is a name for the run and `17` is the seed that decides where the ten sites appear. The script starts the simulator, flies the whole mission (21 drones at the default radio range of 100 m), lands them, scores the run and copies the results to `./uavx_results/demo1/`.
 
 The mission values come from the organizers' `test/params.yaml`. To try other values without editing that file, add them to the command:
 
@@ -138,7 +159,7 @@ The picture above is a real flight in the organizers' simulator (radio range 100
 ## What the judges can change
 
 - **`R_COMM`, `R_SAFE`, `T_MAX_BATTERY`** in `test/params.yaml`, or on the `run_case.sh` command line. The swarm reads them at the start and plans the size of the arm and the number of spares from them.
-- **The number of drones**, with `VEHICLES=N` (up to 24).
+- **The number of drones**, with `VEHICLES=N` (up to the number of pads on the organizers' site, 24 today). Without it the fleet is sized from the radio range.
 - **Failures during the flight**, from the control panel.
 
 ## Search until every site is found
@@ -147,26 +168,30 @@ The swarm keeps searching until all ten sites have been reported with their pict
 
 If a site is never found (for example because a short radio range keeps the arm from reaching it), a backstop calls the drones home anyway so that every drone is down by 7,200 s of simulated time (`until_found_max_s` in `src/swarm/common/mission_config.json`).
 
-**What this gives.** Our fast simulator (2D flight model and radio, not Gazebo), 21 drones, 10 site layouts; sites reported within 10 s, out of 10, averaged over the layouts. For comparison, the older rule that called the drones home at a fixed time so that all landed before 2,700 s:
+**What this gives.** Our fast simulator (2D flight model and radio, not Gazebo), 10 site layouts per row, with the fleet `run_case.sh` picks on the organizers' 24-pad site. "Safe" means no pair of drones closer than `R_SAFE` (20 m) and no battery emergency landing.
 
-| Radio range | Condition | Search until found | Older fixed-time return | Layouts with all 10 found | Layouts with drones still up after 2,700 s | Latest landing |
-|---|---|---|---|---|---|---|
-| 150 m | clean radio | 10.0 | 9.7 | 10 | 0 | 2,634 s |
-| 150 m | 5 % of bits flipped | 10.0 | 9.1 | 10 | 4 | 2,803 s |
-| 150 m | 2 drones lost at 600 s | 10.0 | 9.5 | 10 | 1 | 2,773 s |
-| 100 m | clean radio | 10.0 | 9.2 | 10 | 0 | 2,680 s |
-| 100 m | 5 % of bits flipped | 10.0 | 9.2 | 10 | 5 | 3,564 s |
-| 100 m | 2 drones lost at 600 s | 9.6 | 9.2 | 7 | 2 | 3,058 s |
-| 75 m | clean radio | 8.2 | 6.2 | 1 | 10 | 6,872 s |
-| 75 m | 5 % of bits flipped | 8.4 | 4.8 | 2 | 10 | 7,079 s |
-| 75 m | 2 drones lost at 600 s | 7.9 | 5.7 | 1 | 10 | 6,837 s |
-| 50 m | clean radio | 4.2 | 3.3 | 0 | 10 | 6,942 s |
-| 50 m | 5 % of bits flipped | 3.5 | 2.7 | 0 | 10 | 7,018 s |
-| 50 m | 2 drones lost at 600 s | 4.2 | 3.1 | 0 | 10 | 6,928 s |
+| Radio range | Drones | Condition | Sites reported within 10 s (of 10) | Safe runs (of 10) | Closest pair | Take-offs per run | Latest landing |
+|---|---|---|---|---|---|---|---|
+| 150 m | 21 | clean radio | 10 | 10 | 23.6 m | 30 | 2,611 s |
+| 150 m | 21 | 5 % of bits flipped | 10 | 10 | 23.0 m | 29 | 2,680 s |
+| 150 m | 21 | 2 drones lost at 600 s | 10 | 10 | 23.6 m | 31 | 2,976 s |
+| 150 m | 21 | GPS error 1 m + gusts 0.8 m/s | 9.7 | 7 | 2.9 m | 34 | 2,904 s |
+| 100 m | 21 | clean radio | 10 | 10 | 23.5 m | 38 | 2,892 s |
+| 100 m | 21 | 5 % of bits flipped | 10 | 10 | 22.8 m | 39 | 3,270 s |
+| 100 m | 21 | 2 drones lost at 600 s | 10 | 10 | 23.2 m | 39 | 2,637 s |
+| 100 m | 21 | GPS error 1 m + gusts 0.8 m/s | 7.4 | 0 | 0.4 m | 52 | 6,625 s |
+| 75 m | 24 | clean radio | 9.6 | 10 | 23.3 m | 76 | 6,804 s |
+| 75 m | 24 | 5 % of bits flipped | 10 | 10 | 23.6 m | 70 | 4,276 s |
+| 75 m | 24 | 2 drones lost at 600 s | 9.2 | 9 | 19.5 m | 95 | 6,787 s |
+| 75 m | 24 | GPS error 1 m + gusts 0.8 m/s | 5.8 | 0 | 0.1 m | 80 | 6,697 s |
+| 50 m | 24 | clean radio | 5.8 | 10 | 22.6 m | 142 | 6,893 s |
+| 50 m | 24 | 5 % of bits flipped | 6 | 10 | 23.0 m | 140 | 7,164 s |
+| 50 m | 24 | 2 drones lost at 600 s | 5.6 | 10 | 22.4 m | 134 | 6,854 s |
+| 50 m | 24 | GPS error 1 m + gusts 0.8 m/s | 4.8 | 0 | 1.4 m | 124 | 6,844 s |
 
-Across all these runs: no battery emergency landings, no drone over its 20-minute battery, no drone landed off its pad, and no pair closer than `R_SAFE`. At 75 m, and at 50 m with flipped bits, some drones lose contact and land at the emergency spot in the corridor.
+Without noise, with flipped bits or with lost drones, every run is safe except one 75 m run with two drones lost, where a pair came to 19.5 m for 0.8 s. With GPS error and gusts the swarm is not safe: 0 of 10 runs at 100 m and below, 7 of 10 at 150 m (see Known limits). At 100 m and above the search-until-found rule reports every site; the older rule that called everyone home at a fixed time reported 9.2 of 10 at 100 m. At 75 m and 50 m the arm cannot reach the far side, so not every site is found and the search runs to the backstop.
 
-**The cost.** The mission can run past 2,700 s. At 100 m and above most runs still land before it, but with a poor radio or lost drones some do not. At 75 m and 50 m the arm cannot reach every site, so the search runs to the 7,200 s backstop and uses about 95 to 130 take-offs instead of about 40. To get the older fixed-time return back, pass `SWARM_CONFIG='{"until_found": false}'` to `run_case.sh`.
+**The cost.** The mission can run past 2,700 s. At 100 m and above most runs still land before it, but with a poor radio or lost drones some do not. At 75 m and 50 m the arm cannot reach every site, so the search runs to the 7,200 s backstop and uses about 70 to 140 take-offs instead of about 30 to 40. To get the older fixed-time return back, pass `SWARM_CONFIG='{"until_found": false}'` to `run_case.sh`.
 
 These are fast-simulator results; Gazebo flights of this behaviour are pending.
 
@@ -175,7 +200,9 @@ These are fast-simulator results; Gazebo flights of this behaviour are pending.
 We state these plainly so a failed run is not a surprise:
 
 - With a radio range of 50 m the arm cannot reach the far side of the forest, so fewer sites are found.
-- GPS error and wind are not handled well: landings can miss the pad.
+- GPS error with wind gusts (1 m GPS error and 0.8 m/s gusts in our fast simulator) is not handled well, worst at 100 m and below. Gusts can stretch a link past the radio range for a few seconds, a live drone is then marked lost and sent home, the battery rotation falls out of step, and drones queue for the single landing lane until some make battery emergency landings. GPS error alone is fine. This has not been flown in Gazebo with wind.
+- In Gazebo, two drones on their way home sometimes pass closer than 20 m near the corridor gate when one waits for the lane while another arrives; this happened in 4 of 7 recent flights, all on the return leg, never during the search.
+- A drone whose battery reads below 90 % at take-off does not trust the battery reading for that flight and uses its flight timer alone to decide when to return.
 - With a poor radio, a drone that loses contact for too long lands at an emergency spot in the corridor instead of on its pad.
 - A change of radio range in the middle of a flight can upset the formation; changing it before the flight is fine.
 - Very small radio ranges (30 m and below) and a separation distance of 40 m at short radio range are not supported.

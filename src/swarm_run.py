@@ -62,6 +62,7 @@ def main():
     wall_limit = float(os.environ.get("SWARM_WALL_LIMIT_S", "86400"))
     codes = {}
     fired = []
+    why = None
     while True:
         time.sleep(1.0)
         for i, proc in agents.items():
@@ -95,12 +96,22 @@ def main():
                 print(f"fault {f['kind']} sent to drone {target} ({f['who']}) at sim {state['t']:.0f} s", flush=True)
         if procs["gcs"].poll() is not None:
             print(f"gcs exited with code {procs['gcs'].returncode}", flush=True)
+            if procs["gcs"].returncode != 0:
+                why = f"gcs exited with code {procs['gcs'].returncode}"
+            break
+        if procs["radio"].poll() is not None:
+            why = f"radio exited early with code {procs['radio'].returncode}"
+            print(why, flush=True)
             break
         if time.time() - wall0 > wall_limit:
-            print("wall limit reached", flush=True)
+            why = "wall limit reached before the mission ended"
+            print(why, flush=True)
             break
     (run_dir / "stop").write_text("stop")
-    deadline = time.time() + 90
+    gcs_failed = procs["gcs"].poll() is not None and procs["gcs"].returncode != 0
+    if gcs_failed:
+        print("gcs failed: drones keep flying on their own and the run waits until each one has landed", flush=True)
+    deadline = (wall0 + wall_limit) if gcs_failed else time.time() + 90
     while time.time() < deadline and any(p.poll() is None for p in agents.values()):
         time.sleep(1.0)
     for i, proc in agents.items():
@@ -114,10 +125,11 @@ def main():
         if proc.poll() is None:
             proc.terminate()
             reap(proc)
-    result = {"label": label, "vehicles": count, "gcs_exit_code": procs["gcs"].returncode, "radio_exit_code": procs["radio"].returncode, "faults": faults, "role_faults_fired": fired, "agent_exit_codes": codes, "wall_time_min": round((time.time() - wall0) / 60, 2), "env": {k: v for k, v in os.environ.items() if k.startswith("AGENT_") or k.startswith("FLEET_") or k.startswith("SWARM_")}}
+    status = 0 if why is None else (procs["gcs"].returncode if procs["gcs"].returncode and procs["gcs"].returncode > 0 else 1)
+    result = {"label": label, "vehicles": count, "status": status, "failure": why, "gcs_exit_code": procs["gcs"].returncode, "radio_exit_code": procs["radio"].returncode, "faults": faults, "role_faults_fired": fired, "agent_exit_codes": codes, "wall_time_min": round((time.time() - wall0) / 60, 2), "env": {k: v for k, v in os.environ.items() if k.startswith("AGENT_") or k.startswith("FLEET_") or k.startswith("SWARM_")}}
     (run_dir / "fleet.json").write_text(json.dumps(result, indent=1))
-    print(f"swarm finished: {run_dir}", flush=True)
-    return 0
+    print(f"swarm finished: {run_dir}" + ("" if why is None else f" (failed: {why}, exit {status})"), flush=True)
+    return status
 
 
 if __name__ == "__main__":

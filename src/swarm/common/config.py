@@ -3,11 +3,15 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 PROFILE_FILE = Path(__file__).resolve().parent / "mission_config.json"
+MAX_DRONES = 35
 
 
 def default_pads(count, gcs=(-615.0, 0.0), rows=4, cols=6, spacing=6.0):
-    if not 0 <= count <= rows * cols:
-        raise ValueError(f"the pad grid holds {rows * cols} drones, {count} asked for")
+    if not 0 <= count <= MAX_DRONES:
+        raise ValueError(f"at most {MAX_DRONES} drones: that many {spacing:.0f} m pads fill the apron, {count} asked for")
+    if count > rows * cols:
+        cols = 7
+        rows = -(-count // cols)
     pads = []
     for row in range(rows):
         for col in range(cols):
@@ -145,8 +149,8 @@ class Settings:
             problems.append(f"the ground station x {self.gcs[0]} must be west of the field edge {self.extent[0]}")
         if not self.pads:
             problems.append("no pads given")
-        if len(self.pads) > 24:
-            problems.append(f"at most 24 drones: a beacon carries news of 24 others, got {len(self.pads)}")
+        if len(self.pads) > MAX_DRONES:
+            problems.append(f"at most {MAX_DRONES} drones: that many 6 m pads fill the apron, got {len(self.pads)}")
         positive = ("r_safe", "r_comm", "t_max_s", "t_cap_s", "alt", "land_alt", "speed", "tip_speed", "climb_ms", "descend_ms", "swath", "bitrate_bps",
                     "beacon_s", "cutoff_s", "fail_notice_s", "regroup_s", "land_slot_s", "stale_floor_s", "fence_brake", "corner_accel", "elastic_max",
                     "corner_allow_m", "corner_look_m", "swap_s", "hold_mem_s", "adapt_max",
@@ -244,3 +248,20 @@ def radio_ranges(params):
         drone = float(params.get("R_COMM", 50))
         gcs = float(params["R_COMM_GCS"]) if params.get("R_COMM_GCS") is not None else drone
     return drone, gcs
+
+
+def fleet_size(r_comm, r_safe=20.0, t_max_s=1200.0, smallest=21, gcs=(-615.0, 0.0), pads=MAX_DRONES):
+    from .geometry import Geometry
+    n = smallest
+    for _ in range(10):
+        g = Geometry(make_settings(r_comm, default_pads(n, gcs=gcs), r_safe=r_safe, t_max_s=t_max_s, gcs=tuple(gcs)))
+        want = min(MAX_DRONES, pads, max(smallest, g.full_fleet()))
+        if want == n:
+            break
+        n = want
+    return n
+
+
+def fleet_from_params(params, pads=MAX_DRONES):
+    drone_range, _ = radio_ranges(params)
+    return fleet_size(drone_range, float(params.get("R_SAFE", 20)), float(params.get("T_MAX_BATTERY", 20)) * 60.0, pads=pads)
