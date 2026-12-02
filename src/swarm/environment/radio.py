@@ -35,9 +35,6 @@ class Radio:
             return self.r_gcs
         return self.r_comm
 
-    def in_range(self, a, b):
-        return math.dist(self.pos[a], self.pos[b]) <= self.reach(a, b)
-
     def send(self, now, src, data):
         if src in self.off or src not in self.pos:
             return 0

@@ -30,7 +30,6 @@ def main():
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
     sock.bind(("127.0.0.1", PORT))
     addr = {}
-    last_seen = {}
     now = 0.0
     writer = Writer("radio-io")
     log_path = out_dir / "radio_log.jsonl"
@@ -69,7 +68,6 @@ def main():
                     if addr.get(node) != src:
                         announce_range([src])
                     addr[node] = src
-                    last_seen[node] = time.time()
                     radio.set_pos(node, x, y, z)
                     if sim_t > now:
                         now = sim_t

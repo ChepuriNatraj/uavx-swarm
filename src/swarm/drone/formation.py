@@ -57,7 +57,7 @@ def arm_target(d, now, dt, mem, conn, deaf):
             while n < 60 and r > 4.0 and math.dist(g.arm_point(u, r), (outer["x"], outer["y"])) < g.sep_min + 2.0:
                 r -= 2.0
                 n += 1
-    inner_id = mem[k - 1] if k > 0 else (d.plan.joiner if d.plan.joiner and d.plan.joiner != d.id and not d.plan.swap else 0)
+    inner_id = mem[k - 1] if k > 0 else (d.plan.joiner if d.plan.joiner and d.plan.joiner != d.id else 0)
     if inner_id:
         inner = d.table.get(inner_id)
         if inner is not None and now - inner["t_info"] < 2.5 and inner["state"] in (ARM, JOIN, TAKEOFF) and inner["z"] > 5.0:
@@ -167,7 +167,7 @@ def watch_outer_neighbour(d, now, mem, k, tx, ty):
         d.log(f"outer neighbour {j} silent for {min(quiet, now - e['t_direct']):.1f} s: marked dead")
 
 
-def fly_join(d, now, dt, batt, conn):
+def fly_join(d, now, batt, conn):
     s, g = d.s, d.g
     mem = [i for i in d.members() if i != d.id]
     d.entered = False
@@ -175,19 +175,6 @@ def fly_join(d, now, dt, batt, conn):
     length = g.arm_dir(d.u_geo)[1]
     if d.id in d.plan.members and conn:
         d.set_state(ARM, "joined the arm at the root")
-        return
-    if d.plan.joiner == d.id:
-        d.swap_target = d.plan.swap
-    tgt = getattr(d, "swap_target", 0)
-    if tgt and tgt in mem and fly_swap(d, now, mem, length, batt, tgt):
-        return
-    if tgt:
-        d.goto(d.pos[0], d.pos[1], max(d.pos[2], s.gate_z))
-        d.join_ready = False
-        if now - d.state_t > 300.0 or batt <= d.home_time() + s.land_reserve_s:
-            d.swap_target = 0
-            d.reason = "swap not confirmed"
-            d.start_leave("swap target gone")
         return
     if mem:
         root = d.table.get(mem[0])
@@ -198,106 +185,49 @@ def fly_join(d, now, dt, batt, conn):
     else:
         r_wait = g.slot_radii(1, length, d.plan.off)[0]
     tx, ty = g.arm_point(d.u_geo, r_wait)
-    tz = s.gate_z if tx < s.extent[0] - 1.0 else s.alt
+    tz = s.alt
     d.goto(tx, ty, tz)
     d.join_ready = d.dist_xy((tx, ty)) < 6.0 and abs(d.pos[2] - tz) < 3.0
     if d.join_ready:
         d.trigger = d.trigger or (now - d.last_beacon > 0.3)
     if now - d.state_t > 90.0 or (conn and d.plan.joiner != d.id and now - d.state_t > 8.0) or batt <= d.home_time() + s.land_reserve_s:
-        d.reason = "join not confirmed"
         d.start_leave("join not confirmed")
 
 
-def fly_swap(d, now, mem, length, batt, tgt):
-    s, g = d.s, d.g
-    x = d.table.get(tgt)
-    if x is None:
-        return False
-    k = mem.index(tgt)
-    r = arm_radii(d, mem, length, now)[k]
-    if d.plan.v > 0.1:
-        d.swap_dir = 1.0
-    elif d.plan.v < -0.1:
-        d.swap_dir = -1.0
-    sgn = getattr(d, "swap_dir", 1.0)
-    u = d.u_geo
-    here = g.arm_point(u, r)
-    wait = None
-    for side in (sgn, -sgn):
-        for step in range(5, 400, 5):
-            ub = max(0.0, min(g.path_len, u - side * step))
-            p = g.arm_point(ub, r)
-            if math.dist(p, here) >= g.sep + 5.0:
-                wait = p
-                break
-        if wait is not None:
-            break
-    if wait is None:
-        return False
-    far = d.dist_xy(wait)
-    ub2 = max(0.0, min(g.path_len, u + d.plan.v * 0.5))
-    w2 = g.arm_point(ub2, r)
-    vx, vy = (w2[0] - here[0]) / 0.5, (w2[1] - here[1]) / 0.5
-    if far > 6.0 and d.pos[2] < g.z_dead - 4.0 and far > 40.0:
-        d.goto(d.pos[0], d.pos[1], g.z_dead)
-        d.join_ready = False
-    elif far > 6.0:
-        d.goto(wait[0], wait[1], max(d.pos[2], g.z_dead) if far > 40.0 else d.pos[2], vx, vy)
-        d.join_ready = False
-    else:
-        crowd = any(now - e["t_info"] < 3.0 and e["z"] > 3.0 and e["z"] < d.pos[2] + 2.0 and abs(e["z"] - d.pos[2]) < g.sep + 2.0
-                    and math.hypot(e["x"] - d.pos[0], e["y"] - d.pos[1]) < g.sep + 2.0 for n, e in d.others())
-        d.goto(wait[0], wait[1], d.pos[2] if crowd else s.alt, vx, vy)
-        clear = now - x["t_info"] < 3.0 and math.hypot(x["x"] - d.pos[0], x["y"] - d.pos[1]) >= g.sep_min - 1.0
-        d.join_ready = abs(d.pos[2] - s.alt) < 3.0 and clear
-        if d.join_ready:
-            d.trigger = d.trigger or (now - d.last_beacon > 0.3)
-    if now - d.state_t > 300.0 or batt <= d.home_time() + s.land_reserve_s:
-        d.reason = "swap not confirmed"
-        d.start_leave("swap not confirmed")
-    return True
-
-
 def fly_arm(d, now, dt, batt, conn, cut_for):
-    s, g = d.s, d.g
+    s = d.s
     mem = d.members()
     deaf = d.deaf(now) and now >= d.reform_until
     if d.id not in mem:
         if conn or (d.tomb >> d.id) & 1:
-            d.reason = "relieved or removed from the arm"
             d.start_leave("no longer an arm member")
             recovery.step_aside(d, now)
             return
         mem = mem + [d.id]
     if conn and d.plan.leaving == d.id:
-        d.reason = "relieved"
         d.start_leave("relieved by the tower")
         return
     if not conn and recall.leave_without_tower(d, now, cut_for, deaf):
-        d.reason = "mission over, tower unreachable"
         d.start_leave("mission over and the link to the tower is lost")
         return
     if batt <= d.home_time() + s.land_reserve_s + 30.0:
-        d.reason = "battery rule"
         if deaf:
             d.set_state(DIVERT, "battery rule while deaf: landing in the emergency field")
         else:
             d.start_leave("battery rule")
         return
     tx, ty, vx, vy, k = arm_target(d, now, dt, mem, conn, deaf)
-    z = s.gate_z if tx < s.extent[0] - 1.0 else s.alt
     if deaf:
         tx, ty = recovery.deaf_station(d, now)
         vx = vy = 0.0
         if now - d.deaf_t > SILENT_RADIO_S and now - d.last_frame > SILENT_RADIO_S:
-            d.reason = "radio silent"
             d.set_state(DIVERT, "no radio frames at all for 20 s: landing in the emergency field")
             return
     elif d.deaf_t is not None:
         d.log(f"hearing others again after {now - d.deaf_t:.0f} s")
         d.deaf_t = None
         d.nbr = None
-    z = s.gate_z if tx < s.extent[0] - 1.0 else s.alt
+    z = s.alt
     tx, ty, vx, vy = avoid_blocks(d, now, mem, tx, ty, vx, vy, z)
     tx, ty, held = guards.guard_path(d, now, mem, tx, ty, z)
     tx, ty, bumped = guards.arm_bump(d, now, tx, ty)

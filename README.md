@@ -20,6 +20,8 @@ The swarm has to:
 
 The drones form one chain, the **arm**, from the GCS into the forest. The arm sweeps across the forest like a windscreen wiper.
 
+- **The arm is sized to the radio.** The GCS works out from `R_COMM` and `R_SAFE` how many drones the arm needs and how far apart they fly. With a radio range of 100 m it uses 13 drones that reach every corner of the forest; with 75 m or 50 m it uses 14 and reaches less far.
+- **The sweep starts at once.** At a radio range of 90 m and above the arm starts sweeping as soon as the first drone is in place, and the rest join at the GCS end while it moves, so the forest is searched from the first minute.
 - **Every drone does two jobs.** It looks at the ground below it, and it passes on the messages of the drones further out. Because the chain that searches is also the chain that carries messages, a site found anywhere on the arm is reported to the GCS at once, hop by hop.
 - **Batteries are rotated.** Before a drone runs low, a fresh one takes off and joins the arm next to the GCS, everyone moves one place outward, and the drone with the least battery flies home, lands, and can fly again later.
 - **Lost drones are replaced.** If a drone stops answering, its neighbours notice within a few seconds, the arm closes the gap, and a spare takes off.
@@ -130,7 +132,7 @@ python3 src/plot_swarm.py ./uavx_results/demo1/<run folder>
 
 ![An example flight](assets/images/example_flight.png)
 
-The picture above is a real flight in the organizers' simulator (radio range 100 m, seed 17, one drone killed from the panel). Left: where each drone flew and which sites were reported. Right: what each drone was doing over time; the gaps are the battery changes on the pads. In that flight 9 of the 10 sites were reported within 10 seconds, every landing was on its own pad, and no drone left the allowed flight area.
+The picture above is a real flight in the organizers' simulator (radio range 100 m, seed 17), flown on 30 November with an earlier build of this code that did not yet have the faster arm and the early sweep start. Left: where each drone flew and which sites were reported. Right: what each drone was doing over time; the gaps are the battery changes on the pads.
 
 ## What the judges can change
 

@@ -2,7 +2,7 @@ import math
 
 from . import formation, guards
 from ..gcs import recall
-from ..common.states import ARM, DEAD, DESCEND, FINAL, GCS_ID, HOLD, HOME, JOIN, LANDED, LEAVE, PAD, TAKEOFF
+from ..common.states import ARM, DESCEND, FINAL, GCS_ID, HOLD, HOME, JOIN, LANDED, LEAVE, PAD, TAKEOFF
 
 HOLD_CLAIM_M = 14.0
 LANDING_TIMEOUT_S = 110.0
@@ -70,9 +70,9 @@ def fly_home(d, now, conn, cut_for):
     elif conn and d.hold_idx is not None and d.hold_idx < len(d.plan.holds) and d.plan.holds[d.hold_idx] not in (0, d.id):
         d.hold_idx = None
     top = g.z_in
-    if not d.over_gate and s.fence_holds and d.hold_idx is not None and d.pos[0] <= g.lane_x + 2.0 and g.home_waypoint(d.pos[0], d.pos[1]) == s.gcs:
+    if not d.over_gate and d.hold_idx is not None and d.pos[0] <= g.lane_x + 2.0 and g.home_waypoint(d.pos[0], d.pos[1]) == s.gcs:
         d.over_gate = True
-    if s.fence_holds and s.lane_wait and d.hold_idx is None and not d.over_gate and d.pos[0] <= g.lane_x + 2.0 and guards.gate_taken(d, now):
+    if d.hold_idx is None and not d.over_gate and d.pos[0] <= g.lane_x + 2.0 and guards.gate_taken(d, now):
         d.goto(g.lane_x, s.gcs[1], top)
         if cut_for > 12.0:
             pick_hold_alone(d, now)
@@ -156,7 +156,7 @@ def release_holds(t, now):
             e = t.table.get(i)
             if e is None or e["state"] in (LANDED, PAD, ARM, JOIN) or now - e["t_info"] > 60.0:
                 t.holds[k] = 0
-            elif t.s.hold_free_final and e["state"] == FINAL and now - e["t_info"] < 3.0 and k < len(t.g.holds):
+            elif e["state"] == FINAL and now - e["t_info"] < 3.0 and k < len(t.g.holds):
                 hx, hy = t.g.holds[k]
                 if math.hypot(e["x"] - hx, e["y"] - hy) >= t.g.sep:
                     t.holds[k] = 0
@@ -185,20 +185,10 @@ def assign_holds(t, now):
 def finish_landing(t, now):
     if t.land:
         e = t.table.get(t.land)
-        if t.s.par_land > 1 and (e is None or e["state"] in (FINAL, DEAD)):
-            t.landing[t.land] = t.land_t
-            t.land = 0
-        elif e is None or e["state"] in (LANDED, PAD) or now - t.land_t > LANDING_TIMEOUT_S:
+        if e is None or e["state"] in (LANDED, PAD) or now - t.land_t > LANDING_TIMEOUT_S:
             if e is not None and e["state"] in (LANDED, PAD):
                 t.landings += 1
             t.land = 0
-    for i in list(t.landing):
-        e = t.table.get(i)
-        down = e is not None and e["state"] in (LANDED, PAD)
-        if down or now - t.landing[i] > LANDING_TIMEOUT_S:
-            if down:
-                t.landings += 1
-            del t.landing[i]
 
 
 def waiting_to_land(t, now):
@@ -207,72 +197,13 @@ def waiting_to_land(t, now):
     return waiting
 
 
-def point_to_segment(p, a, b):
-    ax, ay = b[0] - a[0], b[1] - a[1]
-    length2 = ax * ax + ay * ay
-    f = 0.0 if length2 <= 1e-9 else max(0.0, min(1.0, ((p[0] - a[0]) * ax + (p[1] - a[1]) * ay) / length2))
-    return math.hypot(p[0] - a[0] - f * ax, p[1] - a[1] - f * ay)
+def final_in_air(t, now, skip=None):
+    return any(node != skip and e["state"] == FINAL and e["z"] > 1.0 and now - e["t_info"] < 20.0 for node, e in t.others())
 
 
-def segment_gap(a, b, c, d):
-    def cross(o, p, q):
-        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
-    d1, d2, d3, d4 = cross(c, d, a), cross(c, d, b), cross(a, b, c), cross(a, b, d)
-    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)):
-        return 0.0
-    return min(point_to_segment(a, c, d), point_to_segment(b, c, d), point_to_segment(c, a, b), point_to_segment(d, a, b))
-
-
-def landing_now(t, now):
-    out = dict(t.landing)
-    if t.land:
-        out[t.land] = t.land_t
-    for node, e in t.others():
-        if e["state"] == FINAL and e["z"] > 1.0 and now - e["t_info"] < 20.0:
-            out.setdefault(node, now)
-    return out
-
-
-def clear_of_other_landings(t, now, i):
-    s = t.s
-    if now < t.settle_until or not 1 <= i <= len(s.pads):
-        return False
-    others = landing_now(t, now)
-    others.pop(i, None)
-    me = t.table.get(i)
-    if len(others) >= s.par_land or me is None:
-        return False
-    my_pad = s.pads[i - 1]
-    for node in others:
-        if not 1 <= node <= len(s.pads):
-            return False
-        pad = s.pads[node - 1]
-        if math.dist(my_pad, pad) < s.par_pad_gap_m:
-            return False
-        e = t.table.get(node)
-        start = (e["x"], e["y"]) if e is not None else pad
-        if segment_gap((me["x"], me["y"]), my_pad, start, pad) < s.par_clear_m:
-            return False
-    return True
-
-
-def grant_first(t, now, waiting):
-    if t.s.par_land <= 1:
-        grant_land(t, now, waiting[0][1])
+def grant_land(t, now, i):
+    if now < t.settle_until or final_in_air(t, now, skip=i):
         return
-    for _, i in waiting:
-        if clear_of_other_landings(t, now, i):
-            grant_land(t, now, i, checked=True)
-            return
-
-
-def grant_land(t, now, i, checked=False):
-    if not checked:
-        if now < t.settle_until:
-            return
-        for node, e in t.others():
-            if node != i and e["state"] == FINAL and e["z"] > 1.0 and now - e["t_info"] < 20.0:
-                return
     t.land = i
     t.land_t = now
     t.force_beacon = True

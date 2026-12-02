@@ -55,10 +55,6 @@ def release_next(t, now):
         return
     if t.ended:
         leaver, why = lowest_battery(t), "mission over"
-        if t.s.recall_outer_first and t.members[-1] in t.table:
-            low = t.table.get(leaver)
-            if low is None or low["batt"] - (now - low["t_info"]) > t.g.home_s + t.s.land_reserve_s + t.s.land_slot_s * len(t.members):
-                leaver = t.members[-1]
     elif len(t.members) > t.target_m and t.watch is None:
         leaver, why = lowest_battery(t), "relieved"
     else:
@@ -78,7 +74,7 @@ def leave_without_tower(d, now, cut_for, deaf):
         d.recall_due_t = now
     mine = d.dist_xy(s.gcs)
     inbound = sum(1 for node, e in d.others() if e["state"] in (LEAVE, HOME, DESCEND, HOLD, FINAL) and now - e["t_info"] < 20.0)
-    if inbound >= max(1, len(g.holds) - 1, FENCE_INBOUND if s.fence_holds else 1):
+    if inbound >= max(1, len(g.holds) - 1, FENCE_INBOUND):
         return False
     for node, e in d.others():
         age = now - e["t_info"]

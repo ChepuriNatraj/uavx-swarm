@@ -89,12 +89,10 @@ def main():
     ax.set_title("Where each drone flew (filled star = site reported to the ground station, hollow = missed)", loc="left", fontsize=10, color=TEXT)
 
     nodes = sorted(drones)
-    t_end = 0.0
     for k, n in enumerate(nodes):
         rows = drones[n]
         if not rows:
             continue
-        t_end = max(t_end, rows[-1][0])
         start = rows[0][0]
         cur = role_of(rows[0][4]) if rows[0][5] and rows[0][3] > 1.0 else None
         for i in range(1, len(rows) + 1):

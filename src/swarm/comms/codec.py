@@ -9,21 +9,6 @@ MAX_CHUNKS = 255
 REPORT_BYTES = 11
 
 
-_CRC_TABLE = []
-for _i in range(256):
-    _c = _i << 8
-    for _ in range(8):
-        _c = ((_c << 1) ^ 0x1021) & 0xFFFF if _c & 0x8000 else (_c << 1) & 0xFFFF
-    _CRC_TABLE.append(_c)
-
-
-def crc16(data):
-    crc = 0xFFFF
-    for b in data:
-        crc = ((crc << 8) & 0xFFFF) ^ _CRC_TABLE[((crc >> 8) ^ b) & 0xFF]
-    return crc
-
-
 def _ham_encode(n):
     d = [(n >> 3) & 1, (n >> 2) & 1, (n >> 1) & 1, n & 1]
     p1 = d[0] ^ d[1] ^ d[3]
@@ -132,14 +117,13 @@ class Plan:
     images: int = 0
     acks: tuple = ()
     age: float = 0.0
-    swap: int = 0
 
     def key(self):
         return (self.epoch, self.seq)
 
 
 def pack_plan(p):
-    flags = (1 if p.off else 0) | (2 if p.ended else 0) | ((p.swap & 31) << 3)
+    flags = (1 if p.off else 0) | (2 if p.ended else 0)
     holds = tuple(p.holds) + (0,) * (6 - len(p.holds))
     out = struct.pack("<HHHbBBBBHHH", p.epoch & 0xFFFF, p.seq & 0xFFFF, int(round(p.u * 10)) & 0xFFFF, max(-127, min(127, int(round(p.v * 10)))), flags, p.joiner, p.leaving, p.land, min(65535, int(p.age * 100)), p.delivered, p.images)
     out += bytes(holds[:6])
@@ -164,7 +148,7 @@ def unpack_plan(buf, pos):
     for _ in range(n):
         acks.append(struct.unpack_from("<BBI", buf, pos))
         pos += 6
-    plan = Plan(epoch=epoch, seq=seq, u=u / 10.0, v=v / 10.0, off=bool(flags & 1), ended=bool(flags & 2), joiner=joiner, leaving=leaving, land=land, members=members, holds=holds, delivered=delivered, images=images, acks=tuple(acks), age=age / 100.0, swap=flags >> 3)
+    plan = Plan(epoch=epoch, seq=seq, u=u / 10.0, v=v / 10.0, off=bool(flags & 1), ended=bool(flags & 2), joiner=joiner, leaving=leaving, land=land, members=members, holds=holds, delivered=delivered, images=images, acks=tuple(acks), age=age / 100.0)
     return plan, pos
 
 

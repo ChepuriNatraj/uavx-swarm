@@ -31,7 +31,6 @@ class Drone(Node):
         self.flights = 0
         self.max_flight_s = 0.0
         self.hard_stops = 0
-        self.reason = ""
         self.join_ready = False
         self.entered = False
         self.retreat = 0.0
@@ -200,7 +199,6 @@ class Drone(Node):
         st = self.state
         if st in AIRBORNE and st not in (FINAL, EMERG, TAKEOFF) and batt <= s.hard_stop_s + max(0.0, self.pos[2] - g.z_in - 5.0) / s.descend_ms:
             self.hard_stops += 1
-            self.reason = "hard battery stop"
             self.set_state(EMERG, "battery hard stop")
             st = EMERG
         if st == PAD:
@@ -208,7 +206,7 @@ class Drone(Node):
         elif st == TAKEOFF:
             self.climb_out(now)
         elif st == JOIN:
-            formation.fly_join(self, now, dt, batt, conn)
+            formation.fly_join(self, now, batt, conn)
         elif st == ARM:
             formation.fly_arm(self, now, dt, batt, conn, cut_for)
         elif st == DIVERT:
@@ -229,7 +227,7 @@ class Drone(Node):
                 self.finish_flight(now, on_pad=self.dist_xy(self.pad) < 3.0)
         elif st == LANDED:
             self.setpoint = {"mode": "idle"}
-            if s.battery_swap and not self.faulty and self.landed_t is not None and now - self.landed_t >= s.swap_s:
+            if not self.faulty and self.landed_t is not None and now - self.landed_t >= s.swap_s:
                 self.ready = True
                 self.hold_idx = None
                 self.set_state(PAD, "battery swapped")
@@ -244,7 +242,7 @@ class Drone(Node):
             self.set_state(TAKEOFF, "cleared for takeoff as arm")
 
     def climb_out(self, now):
-        top = self.s.gate_z
+        top = self.s.alt
         self.setpoint = {"mode": "takeoff", "z": top}
         if self.pos[2] >= top - 1.5:
             self.set_state(JOIN)
@@ -253,7 +251,6 @@ class Drone(Node):
             self.ready = False
             self.setpoint = {"mode": "land"}
             if self.armed or self.pos[2] > 0.4:
-                self.reason = "takeoff failed"
                 self.set_state(EMERG, "takeoff failed: landing where it is")
             else:
                 self.takeoff_t = None

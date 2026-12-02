@@ -73,27 +73,25 @@ class CommsLog:
             return hit
         got = codec.decode_frame(data)
         if got is None:
-            out = ("corrupt", None, None)
+            out = ("corrupt", None)
         else:
             body = got[0]
             kind = body[0] if body else 0
             label = TYPES.get(kind, "corrupt")
             marker = None
-            origin = None
             if kind == 2 and len(body) >= 7:
                 marker = int(body[4])
                 label = "report" if body[3] & 1 == 0 else "image_chunk"
-                origin = int(body[1])
             elif kind == 3 and len(body) >= 6:
                 marker = int(body[4])
-            out = (label, marker, origin)
+            out = (label, marker)
         if len(self.cache) > 400:
             self.cache.clear()
         self.cache[data] = out
         return out
 
     def frame(self, sim_time, src, dst, data):
-        label, marker, origin = self.classify(data)
+        label, marker = self.classify(data)
         if label == "report":
             path = self.paths.setdefault(marker, [])
             if src not in path:

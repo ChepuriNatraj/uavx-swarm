@@ -67,8 +67,6 @@ def fence_clamp(d, x, y, vx, vy):
 
 def notch_brake(d, x, y, vx, vy):
     s = d.s
-    if not s.fence_holds:
-        return x, y, vx, vy
     gy = s.gcs[1]
     front = min(s.gcs[0] + s.apron_front_m, s.extent[0])
     m = s.hold_fence_margin_m
@@ -233,8 +231,6 @@ def must_yield(d, now):
         if math.hypot(e["x"] - d.pos[0], e["y"] - d.pos[1]) > g.sep + 20.0 + s.speed * age:
             continue
         theirs = math.hypot(e["x"] - s.gcs[0], e["y"] - s.gcs[1])
-        if not s.fence_holds and node in d.plan.holds and theirs < 8.0:
-            continue
         if theirs < mine - 0.5 or (abs(theirs - mine) <= 0.5 and node < d.id):
             return True
     return False
@@ -242,8 +238,6 @@ def must_yield(d, now):
 
 def gate_taken(d, now):
     s, g = d.s, d.g
-    if g.lane_x is None:
-        return False
     for node, e in d.others():
         if e["state"] != HOME or now - e["t_info"] > 6.0 or abs(e["z"] - d.pos[2]) >= g.sep:
             continue

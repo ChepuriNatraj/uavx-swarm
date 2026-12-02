@@ -2,9 +2,6 @@ import math
 
 from ..common.states import DESCEND, FINAL, HOLD, HOME, LEAVE
 
-TRAIL_SAMPLES = 6
-TRACK_KEEP_S = 60.0
-
 
 def elastic_target(t):
     s, g = t.s, t.g
@@ -103,31 +100,9 @@ def slot_at(t, k, count, delay):
     return slot_for(t, k, count, max(0.0, min(g.path_len, t.u - t.v * delay)), t.off)
 
 
-def past_plans(t, start, end):
-    inside = [p for p in t.plan_trail if start <= p[0] <= end]
-    if len(inside) <= TRAIL_SAMPLES + 1:
-        return inside
-    step = (len(inside) - 1) / TRAIL_SAMPLES
-    return [inside[int(round(j * step))] for j in range(TRAIL_SAMPLES + 1)]
-
-
-def off_track(t, now, k, count, e, age):
+def off_track(t, k, count, e, age):
     slot = slot_at(t, k, count, age)
-    best = math.hypot(e["x"] - slot[0], e["y"] - slot[1])
-    plan_delay = t.s.plan_hop_s * (k + 1)
-    if plan_delay > 0.0:
-        heard = now - age
-        for when, u, off in past_plans(t, heard - plan_delay, heard):
-            slot = slot_for(t, k, count, u, off)
-            best = min(best, math.hypot(e["x"] - slot[0], e["y"] - slot[1]))
-    return best
-
-
-def remember_plan(t, now):
-    if t.s.plan_hop_s > 0.0:
-        t.plan_trail.append((now, t.u, t.off))
-        while t.plan_trail and now - t.plan_trail[0][0] > TRACK_KEEP_S:
-            t.plan_trail.pop(0)
+    return math.hypot(e["x"] - slot[0], e["y"] - slot[1])
 
 
 def arm_lag(t, now, stale_scale):
@@ -148,7 +123,7 @@ def arm_lag(t, now, stale_scale):
         if age > g.stale_limit(k) * stale_scale:
             stale = True
             continue
-        lag = max(lag, off_track(t, now, k, len(mem), e, age))
+        lag = max(lag, off_track(t, k, len(mem), e, age))
     return lag, stale
 
 
@@ -189,29 +164,14 @@ def advance(t, now, dt):
             t.log(f"arm of {len(mem)} in place: sweep starts")
     if t.ended and s.recall_sweep:
         recall_sweep_check(t, now)
-    keep = s.sweep_after_recall or (s.recall_sweep and not t.sweep_frozen)
+    keep = s.recall_sweep and not t.sweep_frozen
     if stale or now < t.regroup_until or not t.started or (t.ended and not keep) or t.watch is not None:
         factor = 0.0
     else:
         factor = max(0.15, min(1.0, 1.0 - (lag - s.lag_slow_m) / s.lag_span_m))
         factor = min(factor, corner_speed(t, len(mem)) / s.tip_speed)
-    rewind_sign = 0.0
-    if t.rewind is not None and not t.ended:
-        rewind_sign = 1.0 if t.rewind["target"] > t.u else -1.0
-        if rewind_sign * (t.rewind["target"] - t.u) <= 0.5:
-            t.dir = t.rewind["dir"]
-            t.rewind = None
-            rewind_sign = 0.0
-            t.log("turn-back finished: sweep resumes its direction")
-        else:
-            t.dir = rewind_sign
     t.v = t.dir * s.tip_speed * factor
     t.u += t.v * dt
-    if rewind_sign and t.rewind is not None and rewind_sign * (t.u - t.rewind["target"]) >= 0.0:
-        t.u = t.rewind["target"]
-        t.dir = t.rewind["dir"]
-        t.rewind = None
-        t.log("turn-back finished: sweep resumes its direction")
     if t.u >= g.path_len and t.dir > 0:
         t.u = g.path_len
         t.dir = -1.0
@@ -221,7 +181,3 @@ def advance(t, now, dt):
         t.dir = 1.0
         t.off = not t.off
     t.u = max(0.0, min(g.path_len, t.u))
-    t.u_hist.append((now, t.u))
-    while t.u_hist and now - t.u_hist[0][0] > 150.0:
-        t.u_hist.pop(0)
-    remember_plan(t, now)

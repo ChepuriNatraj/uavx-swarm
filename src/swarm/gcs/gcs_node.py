@@ -59,7 +59,6 @@ def main():
     seen_events = 0
     saved = set()
     done_wall = None
-    mission_s = float(os.environ.get("SWARM_MISSION_END_S", "0"))
     team = TeamLog(writer, out_dir.parent / "team_log", "mission_log.jsonl", rewritable=True)
     reported = {}
     closed = {"done": False}

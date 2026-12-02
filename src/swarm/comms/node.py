@@ -140,7 +140,7 @@ class Node:
     def entry(self, node):
         e = self.table.get(node)
         if e is None:
-            e = {"x": 0.0, "y": 0.0, "z": 0.0, "state": PAD, "batt": 0.0, "t_info": -1e9, "t_direct": -1e9, "d_direct": 1e9, "hops": 255}
+            e = {"x": 0.0, "y": 0.0, "z": 0.0, "state": PAD, "batt": 0.0, "t_info": -1e9, "t_direct": -1e9, "hops": 255}
             self.table[node] = e
         return e
 
@@ -161,7 +161,6 @@ class Node:
         e = self.entry(b.src)
         self.track(e, b.x, b.y, now)
         e.update(x=b.x, y=b.y, z=b.z, state=b.state, batt=b.batt, t_info=now, t_direct=now, hops=b.hops)
-        e["d_direct"] = math.dist(self.pos, (b.x, b.y, b.z))
         for node, x, y, z, state, batt, age in b.gossip:
             if node == self.id:
                 continue

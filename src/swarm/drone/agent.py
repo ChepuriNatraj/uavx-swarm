@@ -124,10 +124,6 @@ class Link:
         with self.send_lock:
             self.link.mav.param_set_send(self.sysid, self.comp, name.encode(), float(value), mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
 
-    def read_param(self, name):
-        with self.send_lock:
-            self.link.mav.param_request_read_send(self.sysid, self.comp, name.encode(), -1)
-
     def set_mode(self, name):
         if self.silent:
             return
@@ -153,7 +149,7 @@ class Link:
             self.link.mav.command_long_send(self.sysid, self.comp, mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, *p)
 
 
-def make_camera(topic, state, out_dir, name, queue, writer, log):
+def make_camera(topic, state, out_dir, queue, writer, log):
     import cv2
     import numpy as np
     import rclpy
@@ -283,8 +279,7 @@ def make_camera(topic, state, out_dir, name, queue, writer, log):
                         ok_shot, png = cv2.imencode(".png", shot)
                         if ok_shot:
                             writer.blob(out_dir / "images" / f"marker_{marker}.png", png.tobytes())
-                        if ok:
-                            writer.blob(out_dir / "images" / f"marker_{marker}_thumb.jpg", jpg.tobytes())
+                        writer.blob(out_dir / "images" / f"marker_{marker}_thumb.jpg", jpg.tobytes())
                     except Exception:
                         traceback.print_exc()
 
@@ -334,7 +329,7 @@ def main():
     drone = Link(vehicle["endpoints"]["mavlink"], vehicle["sysid"], state)
     queue = []
     topic = [s for s in vehicle["capabilities"]["sensors"] if s["kind"] == "camera.rgb"][0]["ros"]["topic"]
-    camera = make_camera(topic, state, out_dir, vehicle["name"], queue, writer, log)
+    camera = make_camera(topic, state, out_dir, queue, writer, log)
     pad = settings.pads[INDEX]
     brain = Drone(NODE, settings, geometry, pad)
     brain.ready = False
@@ -383,7 +378,6 @@ def main():
 
     last_step = -1.0
     last_pos_wall = 0.0
-    last_hb = 0.0
     last_cmd = {"mode": "", "wall": 0.0, "key": None}
     seen_events = 0
     silent_radio = False
@@ -554,7 +548,7 @@ def main():
     summary = {
         "node": NODE, "vehicle": vehicle["name"], "pad": list(pad), "final_state": STATE_NAMES[brain.state], "final_position": [round(east, 2), round(north, 2), round(alt, 2)],
         "final_distance_from_pad_m": round(math.hypot(east - pad[0], north - pad[1]), 2), "final_armed": bool(state.snapshot()[5]), "flights": brain.flights, "longest_flight_s": round(brain.max_flight_s, 1),
-        "hard_stops": brain.hard_stops, "camera_frames": camera.frames, "detected": sorted(brain.detected), "rx_ok": brain.rx_ok, "rx_bad": brain.rx_bad, "fault": FAULT, "exit_code": code, "params": {k: drone.params.get(k) for k in wanted},
+        "hard_stops": brain.hard_stops, "camera_frames": camera.frames, "camera_stale_drops": camera.stale_drops, "camera_pose_fallbacks": camera.pose_fallbacks, "camera_projection_fallbacks": camera.proj_fallbacks, "detected": sorted(brain.detected), "rx_ok": brain.rx_ok, "rx_bad": brain.rx_bad, "fault": FAULT, "exit_code": code, "params": {k: drone.params.get(k) for k in wanted},
         "wall_min": round((time.time() - wall0) / 60, 1), "io": writer.stats(),
     }
     writer.replace(out_dir / "summary.json", json.dumps(summary, indent=1))
