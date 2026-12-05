@@ -2,6 +2,8 @@
 
 Our entry for the PUSHPAK Grand Challenge 2026, GC-1 "UAV-X: Resilient BVLOS Swarm Challenge", Stage 2. It runs in the organizers' simulator (Gazebo with ArduPilot) and is delivered as one Docker image.
 
+> **Docker image (5.2 GB, commit c48e777):** https://drive.google.com/drive/folders/1kg0qY7PM1xwki7GFWbn0CnhEy1l9bCEB (see [Step 1: get the image](#step-1-get-the-image)).
+
 ## What it does
 
 After a disaster, a forest of 1 km by 1 km has to be searched with nobody able to see the aircraft. A ground control station (GCS) stands outside the forest with a fleet of small quadcopters. Sites to find (survivors, wreckage) are marked on the ground and appear at different times during the mission.
@@ -84,10 +86,21 @@ Inside the Docker image, `src/` is installed as `/workspace/test/stage2`, next t
 
 ## Step 1: get the image
 
-Load the image file we supply:
+The ready-made image is on Google Drive (it is too large for GitHub, which refuses files over 100 MB):
+
+**Docker image download: https://drive.google.com/drive/folders/1kg0qY7PM1xwki7GFWbn0CnhEy1l9bCEB**
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `uavx-swarm-c48e777.tar.gz` | 5.2 GB (about 18 GB once loaded) | `55f25b57ad318134460c2e5e6d191c08fe3aad84f811784b6b8ec8593141a25e` |
+| `uavx-swarm-c48e777.tar.gz.sha256` | checksum file | |
+| `run_case.sh` | same as `docker/run_case.sh` | |
+
+It holds `sky_sprinters/uavx-swarm:c48e777` and `sky_sprinters/uavx-swarm:latest`, built from commit c48e777 of this branch. Download it, then check and load it:
 
 ```
-docker load -i uavx-swarm-<tag>.tar.gz
+sha256sum -c uavx-swarm-c48e777.tar.gz.sha256
+docker load -i uavx-swarm-c48e777.tar.gz
 ```
 
 or build it from this repository:

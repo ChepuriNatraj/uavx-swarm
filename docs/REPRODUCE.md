@@ -17,10 +17,21 @@ Everything the swarm needs is inside one Docker image, `sky_sprinters/uavx-swarm
 
 ## 1. Get the image
 
-Load the saved tar:
+Download the saved tar from Google Drive and load it:
+
+**Docker image download: https://drive.google.com/drive/folders/1kg0qY7PM1xwki7GFWbn0CnhEy1l9bCEB**
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `uavx-swarm-c48e777.tar.gz` | 5.2 GB (about 18 GB once loaded) | `55f25b57ad318134460c2e5e6d191c08fe3aad84f811784b6b8ec8593141a25e` |
+| `uavx-swarm-c48e777.tar.gz.sha256` | checksum file | |
+| `run_case.sh` | same as `docker/run_case.sh` | |
+
+It holds `sky_sprinters/uavx-swarm:c48e777` and `sky_sprinters/uavx-swarm:latest`, built from commit c48e777 of this branch. Download it, then check and load it:
 
 ```
-docker load -i uavx-swarm-<tag>.tar.gz
+sha256sum -c uavx-swarm-c48e777.tar.gz.sha256
+docker load -i uavx-swarm-c48e777.tar.gz
 ```
 
 The saved file holds the image under two tags, its commit tag and `latest`; the commands below use `latest`. If your machine already has an older `sky_sprinters/uavx-swarm:latest`, pass the commit tag instead: `IMAGE=sky_sprinters/uavx-swarm:<tag> ./docker/run_case.sh ...`.
